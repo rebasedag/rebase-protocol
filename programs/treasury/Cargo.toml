@@ -1,0 +1,37 @@
+[package]
+name = "treasury-lab"
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+mainnet = ["damm-v2", "farm-lab/mainnet"]
+local-fixture = []
+integrated = ["dep:farm-lab"]
+live-rate = ["integrated", "dep:solana-sha256-hasher"]
+wide-grid = ["local-fixture", "live-rate"]
+range-lab = ["wide-grid"]
+damm-v2 = ["integrated", "dep:solana-system-interface"]
+
+[dependencies]
+farm-lab = { path = "../farm", features = ["integrated"], optional = true }
+solana-account-info = "=3.2.0"
+solana-cpi = "=3.1.0"
+solana-instruction = "=3.5.1"
+solana-msg = "=3.1.0"
+solana-program-entrypoint = "=3.1.1"
+solana-program-error = "=3.0.1"
+solana-pubkey = "=4.4.0"
+solana-sysvar = "=3.1.1"
+solana-system-interface = { version = "=3.3.0", features = ["bincode"], optional = true }
+solana-sha256-hasher = { version = "=3.1.0", optional = true, features = ["sha2"] }
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+solana-pubkey = { version = "=4.4.0", features = ["curve25519"] }
+
+[profile.release]
+overflow-checks = true
+lto = "thin"

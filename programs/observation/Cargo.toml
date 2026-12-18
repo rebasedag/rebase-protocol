@@ -1,0 +1,32 @@
+[package]
+name = "observation-lab"
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+mainnet = ["damm-v2"]
+local-fixture = []
+live-rate = []
+wide-grid = ["local-fixture", "live-rate"]
+damm-v2 = ["live-rate", "dep:solana-instruction"]
+
+[dependencies]
+solana-account-info = "=3.2.0"
+solana-cpi = "=3.1.0"
+solana-instruction = { version = "=4.0.0", features = ["syscalls"], optional = true }
+solana-program-entrypoint = "=3.1.1"
+solana-program-error = "=3.0.1"
+solana-pubkey = "=4.4.0"
+solana-sysvar = "=3.1.1"
+solana-system-interface = { version = "=3.3.0", features = ["bincode"] }
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+solana-pubkey = { version = "=4.4.0", features = ["curve25519"] }
+
+[profile.release]
+overflow-checks = true
+lto = "thin"

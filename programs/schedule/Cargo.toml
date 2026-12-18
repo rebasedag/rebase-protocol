@@ -1,0 +1,23 @@
+[package]
+name = "bungeefi-schedule"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+orao-v2 = ["dep:solana-account-info", "dep:solana-pubkey"]
+
+[dependencies]
+solana-sha256-hasher = { version = "=3.1.0", features = ["sha2"] }
+solana-account-info = { version = "=3.2.0", optional = true }
+solana-pubkey = { version = "=4.4.0", optional = true }
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+solana-pubkey = { version = "=4.4.0", features = ["curve25519"], optional = true }
+
+[profile.release]
+overflow-checks = true
