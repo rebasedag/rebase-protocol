@@ -528,7 +528,7 @@ def _fixture():
     c.slot, c.unix_timestamp = 500_000_000, END
     if "--bound" in sys.argv:
         from programs.bindings import keys_for_build
-        keys = keys_for_build((Path(__file__).resolve().parents[3]/'.local'/'addresses.json').read_bytes())
+        keys = keys_for_build((Path(__file__).resolve().parents[3]/'config'/'mainnet.json').read_bytes())
         router,x=keys['ROUTER'],keys['X']
         filename="rebase-bound-treasury.so"
         c.epoch=1100

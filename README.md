@@ -8,6 +8,7 @@
 <p align="center">
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="docs/protocol.md">Protocol rules</a> &nbsp;·&nbsp;
+  <a href="config/README.md">Mainnet addresses</a> &nbsp;·&nbsp;
   <a href="keeper/README.md">Keeper guide</a> &nbsp;·&nbsp;
   <a href="docs/testing.md">Build and test</a>
 </p>
@@ -50,6 +51,8 @@ cargo test --locked --manifest-path programs/treasury/Cargo.toml --features loca
 On Windows, activate the environment with `.venv\Scripts\Activate.ps1`. The [build guide](docs/testing.md) covers the observer, farm and full LiteSVM tests in both token orders.
 
 ## Verification
+
+The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
 
 This repository contains source code and local tests. A source checkout alone cannot establish the identity, upgrade authority or balances of a deployed program. Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable independently before using a deployment.
 

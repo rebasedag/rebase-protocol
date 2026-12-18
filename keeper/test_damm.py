@@ -317,6 +317,21 @@ class DammTests(unittest.TestCase):
             self.assertEqual(swap_output(pool, True, 1_744), 101)
             self.assertEqual(sale_amount(pool, replace(state, pending=1_745)), 0)
 
+    def test_whole_token_sale_and_smaller_buy_can_be_skipped(self):
+        state = Snapshot(NOW, NOW-30, 58_497, 80_000, 80_000, False, LAST, UNIT,
+                         0, 600*UNIT, 0, 0, 0, 0, 0, 0)
+        for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
+            with self.subTest(quote_first=pool.quote_first):
+                # A 25m lamport slice fails the 99% minimum. A 20m slice fits.
+                self.assertFalse(executable(pool, state, "buy"))
+                self.assertEqual(swap_output(pool, False, 25*UNIT), 422_381_216)
+                self.assertEqual(swap_output(pool, False, 20*UNIT), 338_493_657)
+                self.assertTrue(executable(pool, replace(state, accounted=480*UNIT), "buy"))
+                sale = replace(state, price=58_909, high=58_909, pending=25*UNIT)
+                self.assertEqual(sale_amount(pool, sale), 0)
+                self.assertEqual(sale_amount(pool, replace(sale, pending=UNIT)), UNIT)
+                self.assertEqual(swap_output(pool, True, UNIT), 58_320)
+
     def test_mints_and_vaults_must_have_the_same_order(self):
         for reverse in (False, True):
             raw = pool_data(self.k, quote_first=reverse)

@@ -13,7 +13,7 @@ python -m pip install -r keeper/requirements.txt
 python -B -m unittest discover -s keeper -t .
 python -B -m keeper --help
 
-cargo test --locked --manifest-path programs/farm/Cargo.toml --features integrated
+cargo test --locked --manifest-path programs/farm/Cargo.toml --features local-fixture,integrated
 cargo test --locked --manifest-path programs/treasury/Cargo.toml --features local-fixture,damm-v2
 cargo test --locked --manifest-path programs/observation/Cargo.toml --features local-fixture,damm-v2
 ```
@@ -73,4 +73,21 @@ python -B programs/treasury/tests/damm_vm.py --rehearse
 python -B programs/treasury/tests/damm_vm.py --rehearse --quote-first
 ```
 
-A build for a specific deployment uses `programs/bindings.py --addresses <path>` with a JSON object containing only `cluster` (set to `mainnet-beta`), `market`, `observer`, `x` and `fee_wallet`. The latter four are public keys. Changing an address changes the compiled program. The [keeper release manifest](../keeper/README.md#release-contract) is a separate file that also identifies finalized pool and launch accounts. No deployed addresses or signing material are needed to run the local tests.
+## Test with the published addresses
+
+Use the [public build inputs](../config/mainnet.json) and the same Bash session, `build_sbf` function and two venue binaries described above. These commands compile and run locally. They never send transactions to a cluster.
+
+```sh
+set -e
+python -B -m unittest keeper.test_mainnet
+python -B programs/bindings.py --addresses config/mainnet.json > "$TEMP/mainnet.bindings"
+while IFS= read -r binding; do export "$binding"; done < "$TEMP/mainnet.bindings"
+build_sbf treasury mainnet rebase-bound-treasury.so
+build_sbf observation mainnet rebase-bound-observation.so
+for suite in lean_sale handover_checks damm_vm phase3_invariants; do
+  python -B "programs/treasury/tests/$suite.py" --bound
+  python -B "programs/treasury/tests/$suite.py" --bound --quote-first
+done
+```
+
+Changing build keys changes the binaries. Identical source can also produce different bytes with different toolchains, build paths or linker flags. Compare release artifacts independently. The [keeper manifest](../keeper/README.md#release-contract) separately identifies the finalized launch accounts and the hashes of deployed programs.

@@ -64,6 +64,7 @@ def validate_announcement(ix, router, mint, expected_hash, *, soft, hard, wallet
     check(d[196:202] == bytes([0,1,0,0,0,0]) and unpack_from('<Q',d,202)[0] == 3_000_000
           and not any(d[210:240]) and d[240:272] == bytes(dest),
           'expected pro rata, static 30 bp, both tokens, unlocked NFT to issuer')
+    check(not any(d[272:304]), 'expected empty AMM config for DAMM v2')
     return dest
 
 

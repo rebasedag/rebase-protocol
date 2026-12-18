@@ -47,6 +47,21 @@ def main():
     for n in (0,9_999_999,2*SOL+1):
         rejected(limit,n)
     assert limit(10_000_000)==limit(2*SOL)==s.recipient
+    # The optional wallet cap follows the entire 32-byte reserved config.
+    for cap in (0, 10_000_000):
+        for offset in (272, 303):
+            data = bytearray(ix.data)
+            if cap:
+                data.extend(cap.to_bytes(8, 'little'))
+            data[offset] = 1
+            other = Instruction(ix.program_id, bytes(data), ix.accounts)
+            try:
+                validate_announcement(other, router, mint, s.digest,
+                                      soft=SOL, hard=2*SOL, wallet_limit=cap)
+            except ValueError as exc:
+                assert "empty AMM config" in str(exc), exc
+            else:
+                raise AssertionError("DAMM v2 cannot specify an AMM config")
     for offset in (0,1,18,26,34,42,45,47,56,100,132,164,196,197,198,199,202,240):
         data=bytearray(ix.data)
         data[offset]^=1

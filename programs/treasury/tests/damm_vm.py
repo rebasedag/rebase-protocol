@@ -40,7 +40,7 @@ if REHEARSAL:
     sys.path.insert(0,str(ROOT/'programs'))
     from bindings import dummy_keys, keys_for_build
     if BOUND:
-        binding = keys_for_build((ROOT/'.local'/'addresses.json').read_bytes())
+        binding = keys_for_build((ROOT/'config'/'mainnet.json').read_bytes())
         MARKET, READER, X, FEE = (binding[k] for k in ('ROUTER','OBSERVER','X','FEE_WALLET'))
     else:
         roles=dummy_keys()

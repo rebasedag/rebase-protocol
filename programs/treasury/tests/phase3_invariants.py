@@ -116,6 +116,9 @@ def farm():
     last = delta(173, 300, a + b) + delta(300, 600, a + b)
     credit += a * last
     user_before, tokens = balance(m, "user"), m.bal("ux")
+    # A payout to the wrong owner's token account must roll back the entire exit.
+    m.call(11, "user+ farm+ stake+ x+ second_x+ mint token", fail="InvalidAccountData")
+    books(m, "second_x")
     m.exit()
     assert balance(m, "user") - user_before == a
     assert balance(m, "stake") == rent(49) + 123
