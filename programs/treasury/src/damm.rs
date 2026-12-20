@@ -2,6 +2,8 @@
 //! position and pool. The caller supplies only a one-byte instruction tag.
 use super::*;
 use curve::{inventory, Pool, HIGH, LOW};
+#[path = "price_guard.rs"]
+mod price_guard;
 const CP: Key = Key::from_str_const("cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG");
 const AUTH: Key = Key::from_str_const("HLnpSz9h2S4hiLQ43rnSD9XkcUThA7B8hQMKmDaiTLcC");
 #[cfg(not(feature = "mainnet"))]
@@ -56,11 +58,16 @@ pub struct Venue {
     reverse: bool,
 }
 impl Venue {
-    // First try the whole pending treasury balance within active depth.
-    // A smaller fill still has to pass the same output checks after CPI.
-    // Integer rounding can make a dust-sized quote unfillable.
+    pub fn sale_amount(&self, limit: u64, price: u64, cap: u64) -> Result<u64, E> {
+        self.trade_amount(true, limit, price, cap)
+    }
+    pub fn buy_amount(&self, limit: u64, price: u64, cap: u64) -> Result<u64, E> {
+        self.trade_amount(false, limit, price, cap)
+    }
+    // Try the capped input first, then bisect for a passing quote. Rounding
+    // can leave isolated valid amounts between probes. Recheck after CPI.
     #[inline(never)]
-    pub fn sale_amount(&self, mut hi: u64, price: u64, cap: u64) -> Result<u64, E> {
+    fn trade_amount(&self, sale: bool, mut hi: u64, price: u64, cap: u64) -> Result<u64, E> {
         let pool = Pool {
             l: self.l,
             s: self.s,
@@ -69,10 +76,10 @@ impl Venue {
             if n == 0 {
                 return false;
             }
-            let Ok((_, out)) = pool.swap_output(!self.reverse, n) else {
+            let Ok((_, out)) = pool.swap_output(sale != self.reverse, n) else {
                 return false;
             };
-            out > 0 && out <= cap && min_receive(true, n, price).is_ok_and(|min| out >= min)
+            out > 0 && out <= cap && min_receive(sale, n, price).is_ok_and(|min| out >= min)
         };
         if admissible(hi) {
             return Ok(hi);
@@ -544,7 +551,7 @@ pub fn tick(
         return Err(E::NotEnoughAccountKeys);
     };
     require(
-        !extend && rest.len() == if init { 7 } else { 0 },
+        !extend && rest.len() == if init { 7 } else { 1 },
         E::InvalidInstructionData,
     )?;
     for (i, acc) in a.iter().enumerate() {
@@ -590,11 +597,20 @@ pub fn tick(
         s: before.s,
     };
     let mut rate = live::RateState::load(state)?;
+    let observed = observation(feed, now)?;
+    let conflict = price_guard::check_samples(
+        &rest[0], read(feed, 0)?, observed.high, before.s, before.reverse,
+    )?;
     let physical = read(x, 36)?;
     let supply = ledger.reconcile(pid, now, physical)?;
     let carry = rate.sale_remainder;
-    let (deposit, sale, burn) = rate.settle(supply, &observation(feed, now)?, feed, now)?;
+    let (deposit, sale, burn) = rate.settle(supply, &observed, feed, now)?;
     if (deposit, sale, burn) == (0, 0, 0) {
+        return rate.commit(state, now);
+    }
+    if burn == 0 && conflict {
+        rate.sale_remainder = carry;
+        solana_msg::msg!("Price guard: raw samples and spot contradict mint");
         return rate.commit(state, now);
     }
     let (ax, ay) = before.amounts(mobile, before.s)?;
@@ -630,6 +646,13 @@ pub fn tick(
     let sell = burn == 0;
     let (a0, b0) = order(before.reverse, free_x, free_y);
     let quote = market.solve(a0, b0, sell != before.reverse)?;
+    // Commit the interval without any LP movement, issuance or fractional
+    // carry if this exact swap would take the observer out of range.
+    if !price_guard::readable(quote.price, before.reverse) {
+        rate.sale_remainder = carry;
+        solana_msg::msg!("Price guard: projected spot outside observer range");
+        return rate.commit(state, now);
+    }
     let (qx, qy) = order(before.reverse, quote.x, quote.y);
     let floor = supply.div_ceil(1000);
     if burn > 0 && before.amounts(quote.add, quote.price)?.0 < floor {
@@ -711,6 +734,40 @@ mod tests {
             assert_eq!(v.sale_amount(depth, 1_100_000, cap), Err(E::Custom(4)));
             assert_eq!(v.sale_amount(1, 1_000_000, cap), Err(E::Custom(4)));
             assert_eq!(v.sale_amount(0, 1_000_000, cap), Err(E::Custom(4)));
+        }
+    }
+    #[test]
+    fn buy_reduces_the_slice_at_the_three_sol_opening_in_both_orders() {
+        // Lean deposits 2.85 SOL against 48,720 X in native A/B order.
+        for (reverse, l, s) in [
+            (
+                false,
+                217_368_091_632_263_793_693_383_990_781,
+                4_461_578_235_222_145_050,
+            ),
+            (
+                true,
+                217_368_091_632_263_793_721_853_990_781,
+                76_269_505_762_459_317_323,
+            ),
+        ] {
+            let venue = Venue { l, s, reverse };
+            let (depth, cap) = venue.depth(false).unwrap();
+            assert_eq!((depth, cap), (28_499_999, 487_199_999));
+            let price = 58_497;
+            let pool = Pool { l, s };
+            let output = |n| pool.swap_output(reverse, n).unwrap().1;
+            let minimum = |n| min_receive(false, n, price).unwrap();
+            let slice = 600_000_000 / PERIODS;
+            assert!(output(slice) < minimum(slice));
+            assert_eq!(venue.buy_amount(20_000_000, price, cap), Ok(20_000_000));
+            let fill = venue.buy_amount(slice, price, cap).unwrap();
+            assert_eq!(fill, 20_125_160);
+            assert_eq!(output(fill), 340_597_098);
+            assert_eq!(output(fill), minimum(fill));
+            assert!(output(fill + 1) < minimum(fill + 1));
+            assert_eq!(venue.buy_amount(slice, 57_000, cap), Err(E::Custom(4)));
+            assert_eq!(venue.buy_amount(0, price, cap), Err(E::Custom(4)));
         }
     }
     #[test]

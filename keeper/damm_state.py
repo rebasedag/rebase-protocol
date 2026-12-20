@@ -174,21 +174,21 @@ def swap_output(pool, sale, amount):
     return gross * 997 // 1000 if LOW <= after <= HIGH else 0
 
 
-def sale_amount(pool, state):
-    """Mirror the router's bounded search exactly, including nonmonotone dust."""
-    limit, cap = pool.depth(True)
-    if not 0 < limit < Q or not state.price:
+def _trade_amount(pool, sale, hi, price, cap):
+    """Mirror Venue's probes. Rounding can leave valid amounts between them."""
+    if hi <= 0 or not price:
         return 0
+    numerator, denominator = (price, UNIT) if sale else (UNIT, price)
 
     def valid(amount):
-        minimum = (amount * state.price * 99 + UNIT * 100 - 1) // (UNIT * 100)
-        return minimum <= swap_output(pool, True, amount) <= cap
+        minimum = (amount * numerator * 99 + denominator * 100 - 1) // (denominator * 100)
+        return minimum <= swap_output(pool, sale, amount) <= cap
 
-    lo, hi = 0, min(state.pending, limit)
-    if not hi or valid(hi):
+    if valid(hi):
         return hi
+    lo = 0
     while hi - lo > 1:
-        mid = (lo + hi) // 2
+        mid = lo + (hi - lo) // 2
         if valid(mid):
             lo = mid
         else:
@@ -196,20 +196,27 @@ def sale_amount(pool, state):
     return lo
 
 
-def executable(pool, state, action):
-    """Price/cooldown gates have passed. Only sales allow a smaller oracle-safe fill."""
-    if action == "sale":
-        return sale_amount(pool, state) > 0
+def sale_amount(pool, state):
+    limit, cap = pool.depth(True)
+    if not 0 < limit < Q:
+        return 0
+    return _trade_amount(pool, True, min(state.pending, limit), state.price, cap)
+
+
+def buy_amount(pool, state):
+    """Return the quoted lamport spend within this slot's original budget share."""
     limit, cap = pool.depth(False)
     if not 0 < limit < Q:
-        return False
+        return 0
     age = state.now // 900 - state.start
     budget, used = state.budget, state.spent
     if not budget or age >= 24:
         budget, used, age = state.accounted, 0, 0
     share = budget // 24 + int(age < budget % 24)
-    amount = min(limit, share, budget - used, state.accounted)
-    if not amount:
-        return False
-    minimum = (amount * UNIT * 99 + state.price * 100 - 1) // (state.price * 100)
-    return minimum <= swap_output(pool, False, amount) <= cap
+    hi = min(limit, share, budget - used, state.accounted)
+    return _trade_amount(pool, False, hi, state.price, cap)
+
+
+def executable(pool, state, action):
+    """Price and cooldown gates have already passed."""
+    return (sale_amount(pool, state) if action == "sale" else buy_amount(pool, state)) > 0

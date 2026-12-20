@@ -1,6 +1,6 @@
 # Build and test
 
-[Overview](../README.md) · [Protocol rules](protocol.md) · [Keeper](../keeper/README.md)
+[Overview](../README.md) Ã‚Â· [Protocol rules](protocol.md) Ã‚Â· [Keeper](../keeper/README.md)
 
 Use Python 3.12 and Rust with Cargo. Run these commands at the repository root. The Rust crates have separate lockfiles. The two active on-chain entrypoints are the treasury router and the price observer. The farm links into the router.
 
@@ -52,13 +52,18 @@ build_sbf observation local-fixture,damm-v2 rebase-damm-observation.so
 Place the two independently obtained venue binaries in `$TEMP` using the [fixture filenames and SHA-256 hashes](../programs/treasury/tests/lean_sale.md#reproduce-locally). Check the hashes before running. The tests exercise real SBF instructions in LiteSVM with a simulated clock. No funded wallet or network transaction is required.
 
 ```sh
-for suite in lean_sale handover_checks damm_vm phase3_invariants; do
+for suite in lean_sale handover_checks damm_vm phase3_invariants adaptive_buy price_continuity; do
   python -B "programs/treasury/tests/$suite.py" || exit 1
   python -B "programs/treasury/tests/$suite.py" --quote-first || exit 1
 done
 ```
 
-These suites cover escrow handover, claims, refunds, farm deposits and exits, price filtering, supply changes, treasury accounting and corrective swaps. Passing them cannot predict trading volume, pool liquidity or returns.
+These suites cover escrow handover, claims, refunds, farm deposits and exits, price filtering, supply changes, treasury accounting and corrective swaps.
+
+- [Price continuity](../programs/treasury/tests/price_continuity.py) exercises a rally with and without treasury activity, checks successive publications and verifies that skipped adjustments preserve balances and fractional carry.
+- [Adaptive buybacks](../programs/treasury/tests/adaptive_buy.py) checks a rejected quote, a smaller qualifying purchase, the actual token burn and the remaining budget.
+
+Passing them cannot predict trading volume, pool liquidity or returns.
 
 ## Rehearse the mainnet feature
 
@@ -73,21 +78,42 @@ python -B programs/treasury/tests/damm_vm.py --rehearse
 python -B programs/treasury/tests/damm_vm.py --rehearse --quote-first
 ```
 
-## Test with the published addresses
+## Reproduce the mainnet binaries
 
-Use the [public build inputs](../config/mainnet.json) and the same Bash session, `build_sbf` function and two venue binaries described above. These commands compile and run locally. They never send transactions to a cluster.
+Run the [offline builder](../programs/release/build_sbf.py) from the repository root on x86-64 Linux or WSL. Use Python 3.11+, a host linker, an executable `/tmp`, the pinned v1.57 tools at `~/.cache/solana/v1.57/platform-tools` and the locked archives and sparse index in `~/.cargo/registry`. The worker uses only the Python standard library. The first command uses the keeper test dependencies to verify the [account map](../config/accounts.json) against the [mainnet inputs](../config/mainnet.json).
 
 ```sh
+python -B -m unittest keeper.test_mainnet &&
+python3 -I -B programs/release/build_sbf.py review-v5-r1 --published
+```
+
+Choose a fresh run name each time. Recipe `rebase-v5-sbf-1` remaps source and Cargo paths to `/src/rebase` and `/cargo`. Its temporary compiler wrapper fixes only the Rust metadata for `farm_lab`, `treasury_lab` and `observation_lab`. Two clean builds must match after stripping. Compare `market.so`, `observer.so` and `build.json` under `programs/release/.local/review-v5-r1/` across checkouts. The record includes the seven bindings, tool and source pins, recipe and both ELF hashes.
+
+## Test with the published addresses
+
+Test the output of the pinned builder directly. Use the same Bash session and venue binaries as above. If you chose a different run name, change only the first line.
+
+```sh
+run=programs/release/.local/review-v5-r1
 set -e
-python -B -m unittest keeper.test_mainnet
-python -B programs/bindings.py --addresses config/mainnet.json > "$TEMP/mainnet.bindings"
-while IFS= read -r binding; do export "$binding"; done < "$TEMP/mainnet.bindings"
-build_sbf treasury mainnet rebase-bound-treasury.so
-build_sbf observation mainnet rebase-bound-observation.so
-for suite in lean_sale handover_checks damm_vm phase3_invariants; do
+cp "$run/market.so" "$TEMP/rebase-bound-treasury.so"
+cp "$run/observer.so" "$TEMP/rebase-bound-observation.so"
+for suite in lean_sale handover_checks damm_vm phase3_invariants adaptive_buy price_continuity; do
   python -B "programs/treasury/tests/$suite.py" --bound
   python -B "programs/treasury/tests/$suite.py" --bound --quote-first
 done
 ```
 
-Changing build keys changes the binaries. Identical source can also produce different bytes with different toolchains, build paths or linker flags. Compare release artifacts independently. The [keeper manifest](../keeper/README.md#release-contract) separately identifies the finalized launch accounts and the hashes of deployed programs.
+Run the same recipe in an independent checkout. Compare both binaries and the build record before relying on a digest. The [keeper manifest](../keeper/README.md#release-contract) separately identifies the finalized launch accounts and the hashes of deployed programs.
+
+## Local verification · 20 December 2026
+
+The pinned recipe produced the same bytes in two checkouts, with two clean builds in each. These hashes identify local test binaries. They do not attest to a deployment.
+
+| File | SHA-256 |
+| --- | --- |
+| `market.so` | `b4effca5da163abfeb4901602cb20e9c571605159aa0cef75c265184dcb6fc6c` |
+| `observer.so` | `ec3b65fbd0261512fc0bf5e85ac247c469233a8bf661eb54df9f5f44db96b707` |
+| `build.json` | `6cf7af90ec50162386ecd861974704320e2653b6f87dccc55bdf08c2713c8cef` |
+
+All six VM suites passed in both token orders for the fixture, rehearsal and address-bound binaries. The price test kept publishing after a rapid reversal. In the 3 SOL buyback test, the full 0.025 SOL installment failed the minimum output check. The smaller 0.02012516 SOL trade burned 340.597098 reBase.

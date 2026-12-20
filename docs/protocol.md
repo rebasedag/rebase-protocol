@@ -19,7 +19,7 @@ The [rate calculation](../programs/treasury/src/live.rs) checks the rows in orde
 | Between 95% and 100% of the confirmed high, inclusive | Mint | 0.1% per 6 hours |
 | Otherwise | Hold | No supply adjustment |
 
-Settlement is permissionless after 120 seconds. Each call accounts for up to 300 seconds of eligible exposure and requires a feed no more than 90 seconds old. The rate can change during the window. If spot falls below one lamport per whole token, the observer cannot record it. Once the feed goes stale, rebases and treasury swaps wait for fresh data. After a gap longer than 90 seconds the observer needs a new full window.
+Settlement is permissionless after 120 seconds. Each call accounts for up to 300 seconds of eligible exposure and requires a feed no more than 90 seconds old. The rate can change during the window. The [router](../programs/treasury/README.md) applies the full calculated amount or skips the interval. The spot checks below leave the rates unchanged.
 
 **Example.** With economic supply of 100,000 and a steady 30% drawdown, the burn rate is 3% per six hours. A 120-second interval at that rate calls for about 16.67 tokens. Each new interval uses the updated supply and price history.
 
@@ -27,19 +27,26 @@ Settlement is permissionless after 120 seconds. Each call accounts for up to 300
 
 The [handover](../programs/treasury/src/bootstrap.rs) expects 100,000 initial tokens. Contributors receive 51,280 and the pool receives 48,720. The launch allocates 95% of accepted SOL to the pool and 5% to the launch fee, subject to integer rounding. The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked.
 
-During [settlement](../programs/treasury/src/damm.rs), the router removes working liquidity, adjusts token inventory, uses the pool’s swap mechanism to reprice and redeposits in one transaction. A failed transaction rolls back the changes. A change in token supply does not by itself set the exchange price.
+[Tag 2](../keeper/README.md#damm-v2-instructions) requires 21 accounts. Pass the observer’s read-only `observations` PDA (303 bytes, `DAMMOBS1`) immediately before writable `farm`. Its latest sample timestamp must match the publication time. Missing or invalid history fails the transaction.
 
+- **Mint only.** The median can still signal a mint after a sell-off. Skip the entire mint if current pool spot and the two latest raw samples are **all at or below 90% of the filtered running high**. Use the head and the left endpoint of the most recent complete interval. A single low reading is insufficient. The router cannot turn that mint into a burn.
 - The router skips a burn if either inventory check would leave less than 0.1% of pre-burn economic supply in the working position. Ordinary trades can still take inventory below that level.
 - If withdrawable working SOL and tracked SOL dust round down to zero, the router skips adjustments except at the token-only endpoint.
-- A skip advances the settlement clock. The missed adjustment is never queued. A large adjustment relative to available inventory can cause a large price move.
+- **Mint or burn.** Before moving liquidity or changing supply, the router computes the spot price at the solved post-swap root. Skip the entire rebase if that price, rounded down in lamports per whole X, falls outside `1..=u64::MAX` in the pool’s token order.
+
+A skip records the current chain time and processed high. It preserves liquidity, SPL supply, dust and treasury carry. There is no catch-up. A failed transaction leaves the clock unchanged.
+
+On execution, withdrawal, the full adjustment, any corrective swap and redeposit are atomic. Spot can still move sharply. Other trades can put spot outside the observer’s range. A stale feed blocks rebases and treasury swaps. A gap over 90 seconds requires a new full window.
 
 ## Treasury
 
 Ten percent of each gross rebase mint accrues to the treasury. Fractional tenths of a base unit carry across mints. The remaining 90% goes to working liquidity.
 
-Sales require a filtered price strictly above 95% of the running high. The router tries the booked inventory within the depth limit, then reduces the amount or waits if the quote fails. The unsold balance stays booked. At or below 80% of the running high, eligible buybacks spend accounted sale proceeds and burn the purchased tokens. Neither operation spends farm deposits.
+Sales require a filtered price strictly above 95% of the running high. At or below 80% of that high, buybacks can spend accounted sale proceeds and burn the measured purchase. Each action has its own 15-minute cooldown. Neither uses farm deposits.
 
-Sales and buybacks have separate 15-minute cooldowns. Output cannot exceed 1% of the available output reserve and must reach at least 99% of the filtered quote. The sale search can skip a valid whole-token fill because quotes round to integers. A buyback checks one size per call. If that quote repeatedly misses the minimum, proceeds can remain unspent even when a smaller purchase would fit.
+Both actions try the full eligible input within the depth limit, then search smaller inputs if the quote fails. Net output must reach 99% of the filtered quote and stay within 1% of active output inventory. Integer rounding can hide valid amounts, including whole-token sales. If no probe passes, the trade fails without consuming its cooldown.
+
+The first successful buy sets a six-hour budget split into 24 quarter-hour turns. A smaller buy consumes its turn and charges only the actual spend. Later shares stay fixed. Missed turns never stack, and unused proceeds remain booked for the next budget.
 
 ## Farming
 

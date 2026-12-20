@@ -21,7 +21,7 @@ TICK = Struct("<BQQBQQ")
 REPRICE_LIMIT = 1_400_000
 SWAP = "book+ price treasury asset+ proceeds+ pool+ rx+ ry+ pool_authority event x+ y token cp"
 REPRICE = ("tick+ price lp working-x+ working-y+ pool+ rx+ ry+ pool_authority event "
-           "x+ y token cp workPosition+ workNFTAccount mint asset+ book+ farm+")
+           "x+ y token cp workPosition+ workNFTAccount mint asset+ book+ observations farm+")
 ABI = {
     "observe": ("observer", 0, "payer+ price+ observations+ pool system"),
     "sale": ("market", 0, SWAP),

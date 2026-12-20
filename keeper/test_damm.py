@@ -16,7 +16,7 @@ from solders.transaction import Transaction
 
 from . import damm, live
 from .accounts import SYSVAR, Bank
-from .damm_state import (HIGH, LOW, POOL_TAG, POSITION_TAG, Q, START, UNIT, Pool,
+from .damm_state import (HIGH, LOW, POOL_TAG, POSITION_TAG, Q, START, UNIT, Pool, buy_amount,
                          decode_pool, economic_supply, executable, observation_due, sale_amount, swap_output)
 from .protocol import (CP, LEAN, LOADER, SYSTEM, TOKEN, TOKEN_2022, V5, Refused,
                        Release, Snapshot, damm_pool, digest, pda)
@@ -174,8 +174,8 @@ class DammTests(unittest.TestCase):
     def test_order_flags_and_one_byte_tags(self):
         self.check_wire("observe", 0, "payer price observations pool system", {0, 1, 2})
         self.check_wire("reprice", 2, "tick price lp working-x working-y pool rx ry pool_authority "
-                        "event x y token cp workPosition workNFTAccount mint asset book farm",
-                        {0, 3, 4, 5, 6, 7, 10, 14, 17, 18, 19})
+                        "event x y token cp workPosition workNFTAccount mint asset book observations farm",
+                        {0, 3, 4, 5, 6, 7, 10, 14, 17, 18, 20})
         roles = "book price treasury asset proceeds pool rx ry pool_authority event x y token cp"
         self.check_wire("sale", 0, roles, {0, 3, 4, 5, 6, 7, 10})
         self.accounts[self.k["price"]] = Account(
@@ -289,8 +289,41 @@ class DammTests(unittest.TestCase):
             with self.subTest(quote_first=pool.quote_first):
                 self.assertEqual(sale_amount(pool, replace(state, price=sale_max)), UNIT)
                 self.assertEqual(sale_amount(pool, replace(state, price=sale_max+1)), 998_675)
-                self.assertTrue(executable(pool, replace(state, price=buy_min), "buy"))
-                self.assertFalse(executable(pool, replace(state, price=buy_min-1), "buy"))
+                self.assertEqual(buy_amount(pool, replace(state, price=buy_min)), UNIT)
+                self.assertEqual(buy_amount(pool, replace(state, price=buy_min-1)), 874_710)
+
+    def test_three_sol_buy_reduces_only_the_failing_slice(self):
+        state = Snapshot(NOW, NOW-30, 58_497, 80_000, 80_000, False, LAST, 80_000,
+                         0, 600_000_000, 0, 0, 0, 0, 0, 0)
+        for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
+            with self.subTest(quote_first=pool.quote_first):
+                self.assertEqual(pool.depth(False), (28_499_999, 487_199_999))
+                self.assertEqual(swap_output(pool, False, 25_000_000), 422_381_216)
+                self.assertLess(422_381_216 * state.price * 100, 25_000_000 * UNIT * 99)
+                self.assertEqual(swap_output(pool, False, 20_000_000), 338_493_657)
+                self.assertEqual(buy_amount(pool, replace(state, accounted=480_000_000)), 20_000_000)
+                self.assertTrue(executable(pool, state, "buy"))
+                amount = buy_amount(pool, state)
+                self.assertEqual(amount, 20_125_160)
+                self.assertEqual(swap_output(pool, False, amount), 340_597_098)
+                self.assertGreaterEqual(340_597_098 * state.price * 100, amount * UNIT * 99)
+                self.assertLess(swap_output(pool, False, amount+1) * state.price * 100,
+                                (amount+1) * UNIT * 99)
+                self.assertEqual(buy_amount(pool, replace(state, price=57_000)), 0)
+
+    def test_buy_budget_remainder_spent_accounted_and_depth(self):
+        state = Snapshot(NOW, NOW-30, 60_000, 80_000, 80_000, False, LAST, 80_000,
+                         0, 900_000_000, NOW//900, 600_000_001, 0, 0, 0, 0)
+        for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
+            with self.subTest(quote_first=pool.quote_first):
+                self.assertEqual(buy_amount(pool, state), 25_000_001)
+                later = replace(state, start=state.start-1, spent=20_125_160)
+                self.assertEqual(buy_amount(pool, later), 25_000_000)
+                self.assertEqual(buy_amount(pool, replace(later, accounted=2_000)), 2_000)
+                self.assertEqual(buy_amount(pool, replace(later, spent=state.budget-1_000)), 1_000)
+                self.assertEqual(buy_amount(pool, replace(later, spent=state.budget)), 0)
+                reset = replace(state, start=state.start-24, spent=state.budget)
+                self.assertEqual(buy_amount(pool, reset), 28_499_999)
 
     def test_sale_pending_depth_partial_and_no_fill_both_orders(self):
         state = Snapshot(NOW, NOW-30, 4*UNIT, 4*UNIT, 4*UNIT, False, LAST, UNIT,
@@ -317,19 +350,13 @@ class DammTests(unittest.TestCase):
             self.assertEqual(swap_output(pool, True, 1_744), 101)
             self.assertEqual(sale_amount(pool, replace(state, pending=1_745)), 0)
 
-    def test_whole_token_sale_and_smaller_buy_can_be_skipped(self):
-        state = Snapshot(NOW, NOW-30, 58_497, 80_000, 80_000, False, LAST, UNIT,
-                         0, 600*UNIT, 0, 0, 0, 0, 0, 0)
+    def test_sale_search_can_still_skip_a_whole_token_fill(self):
+        state = Snapshot(NOW, NOW-30, 58_909, 58_909, 58_909, False, LAST, 58_909,
+                         25*UNIT, 0, 0, 0, 0, 0, 0, 0)
         for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
             with self.subTest(quote_first=pool.quote_first):
-                # A 25m lamport slice fails the 99% minimum. A 20m slice fits.
-                self.assertFalse(executable(pool, state, "buy"))
-                self.assertEqual(swap_output(pool, False, 25*UNIT), 422_381_216)
-                self.assertEqual(swap_output(pool, False, 20*UNIT), 338_493_657)
-                self.assertTrue(executable(pool, replace(state, accounted=480*UNIT), "buy"))
-                sale = replace(state, price=58_909, high=58_909, pending=25*UNIT)
-                self.assertEqual(sale_amount(pool, sale), 0)
-                self.assertEqual(sale_amount(pool, replace(sale, pending=UNIT)), UNIT)
+                self.assertEqual(sale_amount(pool, state), 0)
+                self.assertEqual(sale_amount(pool, replace(state, pending=UNIT)), UNIT)
                 self.assertEqual(swap_output(pool, True, UNIT), 58_320)
 
     def test_mints_and_vaults_must_have_the_same_order(self):
@@ -403,6 +430,23 @@ class DammFixture(RpcFixture):
 
 
 class DammRpcTests(DammFixture):
+    def test_bank_keeps_partial_buy_and_filters_failed_quotes(self):
+        self.put("book", self.k["market"], pack("<BQQ48x", 2, 0, 600_000_000))
+        self.put("tick", self.k["market"], pack("<BQQBQQ", 5, LAST, 80_000, 0, 0, 0))
+        proceeds = bytearray(base64.b64decode(self.rows["proceeds"]["data"][0]))
+        pack_into("<Q", proceeds, 64, 700_000_000)  # Unaccounted wSOL cannot raise the budget.
+        self.put("proceeds", TOKEN, bytes(proceeds))
+        for reverse, opening, initial in ((False, OPENING, INITIAL_L), (True, QUOTE_OPENING, QUOTE_L)):
+            self.positions(initial)
+            self.put("pool", CP, pool_data(self.k, opening, initial, opening, quote_first=reverse))
+            for price, spend in ((58_497, 20_125_160), (57_000, 0)):
+                with self.subTest(quote_first=reverse, price=price):
+                    self.put("price", self.k["observer"], feed((NOW-30, price, 80_000, 80_000, 80_000)))
+                    self.put("observations", self.k["observer"], history(NOW-30, price))
+                    bank = Bank(self.release, self.k, SLOT, self.rows)
+                    self.assertEqual("buy" in bank.snapshot()[2], bool(spend))
+                    self.assertEqual(bank.buy_input, spend)
+
     def test_v5_poll_and_final_wire(self):
         status, out, err = self.invoke("--prepare")
         self.assertEqual((status, err), (0, ""))

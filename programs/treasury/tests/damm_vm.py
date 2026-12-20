@@ -175,6 +175,9 @@ class Lab:
     def publish(self,p,h,r):
         rows=b''.join(u(self.now-i*60)+u(p)+u(h)+u(h)+u(r) for i in range(12))
         self.vm.set_account(self.k['price'],Account(10**7,rows[:32]+rows+b'ATHREF02',READER))
+        history = b'DAMMOBS1' + u(self.now) + u(p) + u(self.now-900) + bytes([15])
+        history += (u(p)+bytes([60]))*15
+        self.vm.set_account(self.k['observations'],Account(10**7,history.ljust(303,b'\0'),READER))
 
     def trade(self,amount,sell=False):
         src,dst=('ux','uy') if sell else ('uy','ux')

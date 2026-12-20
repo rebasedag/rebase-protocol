@@ -35,7 +35,7 @@ class Bank:
         self.live_accounts = {}
         self.reference = self.eligible_at = self.tick = None
         self.monitor = {}
-        self.sale_input = None
+        self.sale_input = self.buy_input = None
 
     def read(self, role, owner, size=None, executable=False):
         row = self.accounts.get(role)
@@ -332,8 +332,10 @@ class Bank:
                 self.sale_input = damm_state.sale_amount(pool, s)
                 if not self.sale_input:
                     eligible.remove("sale")
-            if "buy" in eligible and not damm_state.executable(pool, s, "buy"):
-                eligible.remove("buy")
+            if "buy" in eligible:
+                self.buy_input = damm_state.buy_amount(pool, s)
+                if not self.buy_input:
+                    eligible.remove("buy")
             return now, feed, eligible
         # A 1% output-side depth cap must leave a nonzero input at Q64.64.
         if "sale" in eligible and (not bin_price or (depth_y // 100 << 64) < bin_price):

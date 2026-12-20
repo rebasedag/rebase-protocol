@@ -6,10 +6,10 @@
 
 <p align="center"><strong>Elastic supply and permissionless SOL farming on Solana.</strong></p>
 <p align="center">
-  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
-  <a href="docs/protocol.md">Protocol rules</a> &nbsp;·&nbsp;
-  <a href="config/README.md">Mainnet addresses</a> &nbsp;·&nbsp;
-  <a href="keeper/README.md">Keeper guide</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;Â·&nbsp;
+  <a href="docs/protocol.md">Protocol rules</a> &nbsp;Â·&nbsp;
+  <a href="config/README.md">Mainnet addresses</a> &nbsp;Â·&nbsp;
+  <a href="keeper/README.md">Keeper guide</a> &nbsp;Â·&nbsp;
   <a href="docs/testing.md">Build and test</a>
 </p>
 
@@ -23,11 +23,11 @@ Deposit SOL to earn a share of daily reBase issuance. Withdraw your full stake t
 | **10% or more below the running high** | Burns reBase from working liquidity when the position can support the full burn. This rule takes priority. |
 | **20% or more below the running high** | The treasury can also spend proceeds from previous sales to buy and burn reBase. |
 
-Rebases change pool inventory. A holder’s wallet balance stays the same. Pool price can move sharply and there is no guaranteed price floor.
+Rebases change pool inventory. A holderâ€™s wallet balance stays the same. Pool price can move sharply and there is no guaranteed price floor.
 
 ### What a keeper does
 
-Anyone can request a price observation, settle a rebase, or trigger an eligible treasury trade. The programs calculate the amounts and check the accounts on-chain. The public client builds and simulates unsigned transactions.
+Anyone can request a price observation, settle a rebase, or trigger an eligible treasury trade. The programs calculate the amounts and check the accounts on-chain. The public client builds and simulates unsigned transactions. For reprice transactions, include the read-only `observations` account immediately before `farm` in the [21-account instruction](keeper/README.md#damm-v2-instructions).
 
 | Component | Responsibility |
 | --- | --- |
@@ -52,7 +52,7 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1`. The [bui
 
 ## Verification
 
-The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
+The [offline builder](docs/testing.md#reproduce-the-mainnet-binaries) pins the compiler and builds both programs twice. The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
 
 This repository contains source code and local tests. A source checkout alone cannot establish the identity, upgrade authority or balances of a deployed program. Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable independently before using a deployment.
 

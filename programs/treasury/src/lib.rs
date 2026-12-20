@@ -310,6 +310,9 @@ pub fn process(pid: &Key, a: &[AccountInfo], data: &[u8]) -> ProgramResult {
             .min(accounted)
             .min(depth)
             .min(cap.checked_sub(used).ok_or(MATH)?);
+        #[cfg(feature = "damm-v2")]
+        let amount = venue.buy_amount(amount, price, output_cap)?;
+        #[cfg(not(feature = "damm-v2"))]
         require(amount > 0, E::Custom(4))?;
         state = [
             pending,

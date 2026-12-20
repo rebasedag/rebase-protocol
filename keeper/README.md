@@ -31,7 +31,7 @@ python -B -m keeper --config $Manifest --payer $PayerAddress --action reprice --
 
 **Warmup and gaps.** Auto can simulate `observe` on initialized accounts once 30 seconds have elapsed since the last sample, including during the first 15 minutes. A gap over 90 seconds restarts the window on the next confirmed observation. An empty or stale publication blocks price-dependent actions while sampling continues. Polling and simulation alone never advance the on-chain sampler or tick.
 
-**External signer sequence.** When observation and settlement are both due, confirm `observe` first. Then read a fresh bank, check the new publication and tick, and re-simulate `reprice` before signing it. Discard the earlier settlement bytes. The unsigned CLI builds candidates from the same snapshot and simulates them independently. Simulations can run at later slots. A watch can repeat candidates. Verify program IDs, writable accounts, tag, costs, state and expiry independently.
+**External signer sequence.** When observation and settlement are both due, confirm `observe` first. Then read a fresh bank, check the new publication, raw observations and tick, and re-simulate `reprice` before signing it. Discard the earlier settlement bytes. The unsigned CLI builds candidates from the same snapshot and simulates them independently. Simulations can run at later slots. A watch can repeat candidates. Verify program IDs, writable accounts, tag, costs, state and expiry independently.
 
 Each poll prints JSON with the ABI, slot, Clock time, filtered price and peak, prior peak, mint reference, `eligibleAt`, candidates, failures and any idle reason. `eligibleAt` is the earliest chain timestamp for settlement. It can pass during warmup. Observation candidates include `signerGuidance` in the report. `--prepare` adds `unsignedTransactionBase64` only to successful simulations. Snapshot errors go to stderr. A watch starts a fresh poll after a failure. Exit codes are 0 for success, 1 for any failed poll or simulation, 2 for invalid options or configuration and 130 for Ctrl+C.
 
@@ -55,7 +55,7 @@ The CLI rejects lab identities. The local tests bind X to `[73; 32]`, the observ
 
 The [transport](rpc.py) verifies mainnet genesis, reads programs, ProgramData and accounts in one confirmed batch and checks Clock against the context slot. The two sale pins let the keeper fetch the inherited accounts in that same batch. Each subsequent poll enforces a nonregressing minimum slot. The endpoint sees the payer and simulated bytes and can fabricate responses. Program hashes, upgrade authorities and simulation are point-in-time checks.
 
-Each transaction fits the legacy 1,232-byte limit and contains one zero signature, a compute limit and one keeper instruction. The runner simulates twice with signature verification and blockhash replacement disabled, checks block height against expiry and exports only the final simulated bytes. V5 settlement keeps **1,400,000 CU** because a lower-bound settlement can become a full rebalance. Other operations start at 600,000 CU, or 800,000 CU for v4 settlement, then request measured CU plus 20% rounded up within that ceiling. No priority fee is added. An observation simulation must contain no CPI.
+Each transaction must fit the legacy 1,232-byte limit and contains one zero signature, a compute limit and one keeper instruction. The runner simulates twice with signature verification and blockhash replacement disabled, checks block height against expiry and exports only the final simulated bytes. V5 settlement keeps **1,400,000 CU** because a simulated skip can become a full rebalance. Other operations start at 600,000 CU, or 800,000 CU for v4 settlement, then request measured CU plus 20% rounded up within that ceiling. No priority fee is added. Routine observation expects no CPI. First-time account creation requires the System Program and is separate from polling.
 
 ## Lean launch and custody
 
@@ -85,7 +85,9 @@ The [builders](damm.py) use one byte of instruction data. Ordered account names 
 | observe | Observer 0 | `payer+ price+ observations+ pool system` |
 | sale | Market 0 | `book+ price treasury asset+ proceeds+ pool+ rx+ ry+ pool_authority event x+ y token cp` |
 | buy | Market 1 | Sale metas followed by `farm+` |
-| reprice | Market 2 | `tick+ price lp working-x+ working-y+ pool+ rx+ ry+ pool_authority event x+ y token cp workPosition+ workNFTAccount mint asset+ book+ farm+` |
+| reprice | Market 2 | `tick+ price lp working-x+ working-y+ pool+ rx+ ry+ pool_authority event x+ y token cp workPosition+ workNFTAccount mint asset+ book+ observations farm+` |
+
+**Tag 2 requires 21 accounts.** Include the observer's read-only `observations` PDA (303 bytes, `DAMMOBS1`) immediately before writable `farm` for every reprice, including burns and zero changes. Only `observe` writes history. Rebuild old 20-account transactions. The router rejects missing or invalid history, including a head timestamp that differs from the latest publication.
 
 Both Lean finalization orders derive the same pool PDA. The keeper accepts only matching mint and vault pairs at offsets 168–295, either `x y rx ry` or `y x ry rx`. The report sets `quoteFirst` to true for wSOL first. The instruction accounts above always stay in X/Y order. The keeper maps opening deposits, live inventory, recorded amounts and protocol fees into X/Y before checking custody and backing.
 
@@ -93,13 +95,32 @@ For the native Q64.64 square root `s`, the observer price in lamports per whole 
 
 The [snapshot checks](accounts.py) cover executable pins, ownership, SPL mint authority, decimals, token state, wrapped backing and recorded balances. [DAMM checks](damm_state.py) require the enabled 1,112-byte layout 1 pool, a static 30 bp output fee on both tokens and no schedule, compounding or dynamic fee. Timestamp activation (byte 480 = 1) must equal Lean finalization time and be at or before the bank's Unix time. The opening square root at 152 must lie strictly between `4295048016` and `79226673521066979257578248091`. The live square root at 456 can move independently. The keeper uses the full range for inventory, depth and swap screening. It accepts positive observer samples below one million lamports per X. A spot below one lamport cannot produce a valid sample. Third-party liquidity counts toward trade depth. Fees and unsolicited transfers do not.
 
-- **Observe** requires existing accounts. The 303-byte `DAMMOBS1` account stores the last sample timestamp at 8, price at 16, window start at 24, count at 32 and up to thirty newest-first (u64 price, u8 seconds) records. The previous spot earns each 30–90 second interval. The observer uses the shortest suffix of complete intervals covering 900 seconds and publishes the lower time-weighted median. The window can span up to 989 seconds. A longer gap restarts the window and preserves the previous high and reference.
-- **Sale** requires pending X and filtered price strictly above 95% of peak. Try `hi = min(pending X, depth input limit)` first. The depth input limit converts 1% of active wSOL into X at native Q64.64 spot. A quote must keep the root in range and return positive lamports after the 30 bp output fee, at least `ceil(input × filtered price × 99 / 100,000,000)` and at most `floor(active wSOL / 100)`.
-- **Partial sale** starts with `lo = 0` and the rejected `hi`. While the gap exceeds one base unit, test `floor((lo + hi) / 2)`. A passing midpoint replaces `lo`, a failure replaces `hi`. Use `lo` at termination. Integer rounding can hide valid fills, including whole-token sales. Zero suppresses the candidate and the router would return `Custom(4)`. The router selects the amount again at execution and measures actual output. The instruction remains a single byte, tag 0.
-- **Buy** requires accounted wSOL and price at or below 80% of peak. The six-hour budget is split into 24 quarter-hour slices, distributing leftover lamports to the earliest slices. Missed slices do not stack. The two 900-second cooldowns are independent. Buy checks a single quote with a depth cap, exact fee rounding and a 99% minimum. It can wait indefinitely if only smaller purchases fit. A missing farm blocks buy and reprice.
-- **Reprice** uses the [live rate rules](../docs/protocol.md#supply-changes) from the last committed tick. Price must be at most 90 seconds old for all three price-dependent actions. A filtered drawdown of at least 15% confirms the peak as the mint reference. At 10% down or more, the burn rate is one tenth of the full drawdown over six hours. Otherwise the mint rate is one tenth of a breakout over three hours, or 0.1% over six hours from 95% of the reference through the reference. Issuance pauses elsewhere.
-- **Execution.** Tag 2 settles the full calculated mint or burn each eligible interval unless a check below skips it. The keeper supplies no amount. A corrective swap can move spot sharply without affecting the rebase amount. Gross issuance goes 90% to working liquidity and 10% to the treasury, with fractional tenths carried between mints.
-- **Skips still need tag 2.** Skip the entire burn if subtracting the full amount from redeemable working X or rounding the projected redeposit would leave less than `ceil(pre-burn economic supply / 1000)` base units. Equality passes both 0.1% checks. Dust and donations cannot rescue a short position. Trading and buybacks may cross the floor independently. If `workingY + dustY` rounds down to zero lamports, skip either direction except at the X-only endpoint. That endpoint is the minimum root with X first and the maximum root with wSOL first. Either skip advances the tick without changing the LP, mint supply or sale remainder. Recheck next interval without catch-up.
+### Observations and settlement
+
+`observe` requires initialized accounts. History stores the last sample timestamp at byte 8, raw head price at 16, window start at 24, count at 32 and up to thirty newest-first (u64 price, u8 seconds) records starting at 33. Each 30–90 second interval weights its left endpoint. The observer publishes the lower time-weighted median of the shortest suffix of complete intervals covering 900 seconds (900–989 seconds total). A gap over 90 seconds restarts the window and preserves the previous high and reference.
+
+`reprice`, `sale` and `buy` require a publication at most 90 seconds old. The [filtered rates](../docs/protocol.md#supply-changes) give burns priority at a drawdown of at least 10% from the running high. Burn one tenth of the drawdown per six hours. At a 15% drawdown or deeper, the running high becomes the mint reference. Outside the burn region, mint one tenth of the gain above that reference per three hours, or 0.1% per six hours from 95% through 100% of the reference. Otherwise pause.
+
+Tag 2 applies the full calculated mint or burn unless a check below skips it. Gross issuance goes 90% to working liquidity and 10% to the treasury, with fractional tenths carried between mints.
+
+- **Mint only.** While the median lags a sell-off, skip the entire mint if current pool spot, the raw head (offset 16) and the left endpoint of the latest complete interval (offset 33) are **all ≤ 90% of the filtered running high**. One reading above the threshold clears this check. Raw samples cannot trigger a burn.
+- **Burn only.** Skip if subtracting the full burn from redeemable working X or rounding the projected redeposit leaves less than `ceil(pre-burn economic supply / 1000)` base units. Equality passes. Dust and donations cannot rescue a short position.
+- **Either direction.** Skip if `workingY + dustY` is zero except at the X-only endpoint (minimum root with X first, maximum with wSOL first). Separately, before moving liquidity or supply, skip the whole rebase if the solved post-swap spot rounds down outside `1..=u64::MAX` lamports per whole X.
+
+**A skip still needs tag 2.** A committed skip records chain time and the processed high while preserving LP balances, SPL supply, dust and treasury carry. Farm accrual and reconciliation still apply. Recheck from the new timestamp without catch-up. A failed instruction leaves the tick unchanged. Trades can still take spot outside the observer's range.
+
+### Treasury quotes
+
+Sales and buys have independent 900-second cooldowns. The [polling checks](damm_state.py) use the native pool order. Depth caps input at the spot equivalent of 1% of active output inventory. For filtered price `P` in lamports per X and input `n` in the smallest input units, use these limits.
+
+| Action | Price gate | First input `hi` | Minimum net output |
+| --- | --- | --- | --- |
+| Sell X | Above 95% of filtered high | `min(pending X, depth)` | `ceil(n × P × 99 / 100,000,000)` lamports |
+| Buy X | At or below 80% of filtered high | `min(turn share, accounted proceeds, budget − spent, depth)` | `ceil(n × 1,000,000 × 99 / (P × 100))` X base units |
+
+Try `hi` first. A passing quote keeps the root in range and returns positive net output `floor(gross × 997 / 1000)` between the minimum and `floor(active output / 100)`, inclusive. On a miss, start at `lo = 0`. While `hi − lo > 1`, test `lo + floor((hi − lo) / 2)`. Raise `lo` on a pass and lower `hi` on a miss. Use the final `lo`. Rounding can hide valid fills, including whole-token sales. Zero suppresses the candidate. If the router finds no passing quote, it returns `Custom(4)` without consuming a turn or cooldown.
+
+The router repeats the search at execution. The first successful buy snapshots proceeds for 24 quarter-hour turns, assigning extra lamports to the earliest turns. A smaller buy consumes that turn, debits only the actual spend and burns the measured X receipt. Later shares stay fixed. Missed turns do not stack. Unspent proceeds stay booked for the next budget.
 
 ### Offline v5 API
 
@@ -116,7 +137,9 @@ if now >= due and damm.read_feed(keys, accounts, now):
     tx = damm.verify_unsigned(wire, keys, accounts, now, blockhash, action="reprice")
 ```
 
-For settlement include tick and price. For swaps include price. The offline swap builder checks the price threshold only. Check cooldowns, available funds and quotes separately with the polling client. For observation include price, observations and pool. `damm.read_feed` returns an empty tuple before the first publication and rejects stale data. Use `Bank.snapshot("auto")` for readiness checks during warmup or after a gap. Auto mode can still return observations and sales with a missing farm. Verify the farm separately after adoption before treating an idle result as healthy. Invalid inputs and altered transactions raise `keeper.protocol.Refused`.
+Use `tick`, `price` and `observations` for a settlement snapshot. The offline tag 2 builder reads tick and feed data and includes the history address. The polling client checks the history bytes. The router decides whether to skip at execution. For observation, include `price`, `observations` and `pool`. For swaps, the offline builder checks the filtered price gate. Check cooldowns, available funds and quotes separately with the polling client.
+
+`damm.read_feed` returns an empty tuple before the first publication and rejects stale data. Use `Bank.snapshot("auto")` during warmup or after a gap. A missing farm blocks buy and reprice, but auto mode can still report observations, sales or no work. Verify the farm separately after adoption. Invalid inputs and altered transactions raise `keeper.protocol.Refused`.
 
 ## Integrated account checks
 
