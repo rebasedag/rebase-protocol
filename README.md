@@ -6,10 +6,10 @@
 
 <p align="center"><strong>Elastic supply and permissionless SOL farming on Solana.</strong></p>
 <p align="center">
-  <a href="#how-it-works">How it works</a> &nbsp;Â·&nbsp;
-  <a href="docs/protocol.md">Protocol rules</a> &nbsp;Â·&nbsp;
-  <a href="config/README.md">Mainnet addresses</a> &nbsp;Â·&nbsp;
-  <a href="keeper/README.md">Keeper guide</a> &nbsp;Â·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="docs/protocol.md">Protocol rules</a> &nbsp;·&nbsp;
+  <a href="config/README.md">Mainnet addresses</a> &nbsp;·&nbsp;
+  <a href="keeper/README.md">Keeper guide</a> &nbsp;·&nbsp;
   <a href="docs/testing.md">Build and test</a>
 </p>
 
@@ -23,7 +23,7 @@ Deposit SOL to earn a share of daily reBase issuance. Withdraw your full stake t
 | **10% or more below the running high** | Burns reBase from working liquidity when the position can support the full burn. This rule takes priority. |
 | **20% or more below the running high** | The treasury can also spend proceeds from previous sales to buy and burn reBase. |
 
-Rebases change pool inventory. A holderâ€™s wallet balance stays the same. Pool price can move sharply and there is no guaranteed price floor.
+A [settlement](programs/treasury/README.md#lp-settlement) applies the full adjustment or skips the interval. For example, a mint is skipped when both recent samples and live spot are already in the burn zone. Buybacks can spend less than a full installment to meet the minimum output. Price can still move sharply.
 
 ### What a keeper does
 

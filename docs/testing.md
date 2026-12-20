@@ -1,6 +1,6 @@
 # Build and test
 
-[Overview](../README.md) Ã‚Â· [Protocol rules](protocol.md) Ã‚Â· [Keeper](../keeper/README.md)
+[Overview](../README.md) · [Protocol rules](protocol.md) · [Keeper](../keeper/README.md)
 
 Use Python 3.12 and Rust with Cargo. Run these commands at the repository root. The Rust crates have separate lockfiles. The two active on-chain entrypoints are the treasury router and the price observer. The farm links into the router.
 
