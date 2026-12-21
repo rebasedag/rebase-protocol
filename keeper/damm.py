@@ -63,7 +63,7 @@ def settlement_intervals(keys, accounts, now):
 
 def _checked(keys):
     roles = ("market", "observer", "x", "payer", "launch", "passive")
-    expected = addresses(*(_key(keys, role) for role in roles))
+    expected = addresses(*(_key(keys, role) for role in roles), lean_program=_key(keys, "lean"))
     for role, key in expected.items():
         require(keys.get(role) == key, f"wrong or missing {role}")
     checked = dict(keys)

@@ -1,5 +1,7 @@
 # reBase flexible launch allocations, LP handover and farm withdrawals
 
+> **Superseded release.** This receipt belongs to the [previous program pair](../../config/superseded/dbff8e7/README.md#historical-lean-model-proofs). It does not cover the [replacement build](../../config/build.json). The replacement authenticates the original LP through the pool creator. The allocation and sale checks below describe the previous router.
+
 [Accepted Lean model proof](https://leanclient.app/proofs/54213d851d0f1af9c178c24c033fb54014feb36127a1b575e6920dc7ccc357fb) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/farm)
 
 This model covers the flexible launch allocation check, handover and farm withdrawals. Bounty.lean defines the closed proposition

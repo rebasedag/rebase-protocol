@@ -1,9 +1,9 @@
-"""Lean packed terms, aligned DAMM fees and tag 2 guard regressions. Offline only."""
+"""Live DAMM fees, legacy announcement validation and tag 2 guards. Offline only."""
 
 from dataclasses import replace
 from fractions import Fraction
 from math import ceil
-from struct import pack_into
+from struct import pack, pack_into
 import unittest
 
 from . import correction, damm
@@ -17,6 +17,12 @@ from .test_damm import (DammFixture, INITIAL_L, LAST, NOW, OPENED, Q, SLOT, STAR
 # Lean form's dynamicFeeTerms(20_000_000) for a 50% -> 2% eight-minute launch.
 FORM = FeeTerms(1, 1, 8, 500_000_000, 60, 60_000_000, 10, 120, 5000, 14_460_000, 1913)
 FIXED = FeeTerms(0, 0, 0, 20_000_000, 0, 0, 0, 0, 0, 0, 0)
+VENUE_ONLY = (
+    replace(FIXED, cliff=10_000, announcement=False),
+    replace(FIXED, cliff=150_000_000, announcement=False),
+    replace(FORM, cliff=650_000_000, period=12_000, control=1 << 24,
+            max_volatility=1 << 24, announcement=False),
+)
 
 
 def launch_bytes(keys, market_hash, terms=FORM, opened=OPENED):
@@ -147,15 +153,33 @@ class FeeBankTests(DammFixture):
         self.assertEqual(bank.monitor["settlement"]["status"], "burn")
         self.assertGreater(bank.monitor["settlement"]["correctionInput"], 0)
 
-    def test_even_valid_fee_changes_fail_closed_during_warmup(self):
+    def test_venue_fee_changes_apply_during_warmup_and_activation(self):
         self.put("price", self.k["observer"], bytes(520))
+        self.put("observations", self.k["observer"], b"DAMMOBS1" +
+                 pack("<QQQB", NOW-30, 4*UNIT, NOW-30, 0) + bytes(270))
         for change in (dict(collect=0), dict(cliff=499_999_999), dict(period=61),
                        dict(reduction=59_999_999), dict(control=1912), dict(max_volatility=14_459_999),
                        dict(filter_period=9), dict(decay=121), dict(dyn_reduction=4999)):
             bank = self.install()
-            self.put("pool", CP, pool_bytes(self.k, replace(FORM, **change)))
-            with self.subTest(change=change), self.assertRaisesRegex(Refused, "differ from Lean"):
-                bank.snapshot("observe")
+            terms = replace(FORM, **change)
+            self.put("pool", CP, pool_bytes(self.k, terms, activation=NOW-60, root=2*Q))
+            with self.subTest(change=change):
+                self.assertEqual(bank.snapshot("observe")[2], ["observe"])
+                self.assertEqual(bank.snapshot(activation=True)[2], ["observe"])
+                self.assertEqual(bank.monitor["baseFeeNumerator"], terms.base_at(60))
+                self.assertEqual(bank.monitor["collectFeeMode"], terms.collect)
+
+    def test_synthetic_venue_fees_outside_lean_announcement_limits(self):
+        for terms in VENUE_ONLY:
+            with self.subTest(terms=terms), self.assertRaises(Refused):
+                replace(terms, announcement=True)
+            self.put("pool", CP, pool_bytes(self.k, terms, activation=NOW-24_000, root=2*Q))
+            bank = Bank(self.release, self.k, SLOT, self.rows)
+            self.assertIn("observe", bank.snapshot(activation=True)[2])
+            self.assertEqual(bank.monitor["swapFeeNumerator"], terms.base_at(24_000))
+        for change in (dict(cliff=990_000_001), dict(reduction=62_500_001)):
+            with self.assertRaises(Refused):
+                replace(FORM, announcement=False, **change)
 
     def test_mint_veto_keeps_tag_two_eligible_and_never_reduces_target(self):
         price = 5 * UNIT

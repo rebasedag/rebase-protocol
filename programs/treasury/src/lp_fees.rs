@@ -73,7 +73,7 @@ pub fn claim_fees(pid: &Key, a: &[AccountInfo]) -> ProgramResult {
     let (mint, bi) = Key::find_program_address(&[b"mint"], pid);
     require(*lp.key == holder && *issuer.key == mint, E::InvalidSeeds)?;
     let pool_before = validate_venue(pair, rx, ry, authority, event, x, y, token, program, &mint)?;
-    let original = sale_nft(pid, sale, &mint)?;
+    let original = original_nft(sale, pair)?;
     require(
         *passive.key == Key::find_program_address(&[b"position", original.as_ref()], &CP).0
             && *receipt.key

@@ -19,6 +19,12 @@ GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 DLMM = Pubkey.from_string("LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo")
 CP = Pubkey.from_string("cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG")
 LEAN = Pubkey.from_string("9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs")
+LEAN_INSTANT = Pubkey.from_string("5QF8ShqABQuYEyA1WESXtKYKVmvAVTD1cBgQtJAUbyDq")
+# Frozen Lean SOL DAMM v2 executables. LEAN remains the v5 Split default.
+LEAN_BUILDS = {
+    LEAN: (68_152, "2e1c6ebdf14be80d924cc9d1a64f765898ba0b77d45dd5bee89496a3b53661ab"),
+    LEAN_INSTANT: (69_032, "7932bffd0748c69e1a39a0348690b999986f8455687b3d9998437777e7720792"),
+}
 ATA = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
 TOKEN_2022 = Pubkey.from_string("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
 ILM_BASE = Pubkey.from_string("MFGQxwAmB91SwuYX36okv2Qmdc9aMuHTwWGUrp4AtB1")
@@ -86,13 +92,14 @@ def damm_eligible_at(last):
     return due
 
 
-def damm_addresses(market, observer, x, payer, launch=None, passive=None):
+def damm_addresses(market, observer, x, payer, launch=None, passive=None, *, lean_program=LEAN):
     """Build-time roles, plus custody roles once the launch and lpKey are known."""
     require(all(isinstance(k, Pubkey) for k in (market, observer, x, payer))
             and payer.is_on_curve(), "invalid bindings or payer")
+    require(isinstance(lean_program, Pubkey) and lean_program in LEAN_BUILDS, "unsupported leanProgram")
     pool = damm_pool(x)
     keys = dict(market=market, observer=observer, x=x, y=WSOL, payer=payer,
-                token=TOKEN, cp=CP, lean=LEAN, clock=CLOCK, system=SYSTEM, compute=COMPUTE,
+                token=TOKEN, cp=CP, lean=lean_program, clock=CLOCK, system=SYSTEM, compute=COMPUTE,
                 pool=pool, pool_authority=pda(CP, b"pool_authority"),
                 event=pda(CP, b"__event_authority"),
                 rx=pda(CP, b"token_vault", x, pool), ry=pda(CP, b"token_vault", WSOL, pool))
@@ -125,6 +132,7 @@ class Release:
     abi: str = V5
     launch: Pubkey | None = field(default=None, kw_only=True)
     lp_key: Pubkey | None = field(default=None, kw_only=True)
+    lean_program: Pubkey = field(default=LEAN, kw_only=True)
 
     @property
     def authorities(self):
@@ -155,11 +163,16 @@ class Release:
         fields = {"cluster", "abi", *names, "code", venue_pin}
         if damm:
             fields.update(("launch", "lpKey"))
+            if "leanProgram" in cfg:
+                fields.add("leanProgram")
         if cfg["abi"] == V4:
             fields.add("orao_authority")
         require(set(cfg) == fields, "unexpected manifest fields")
         keys = [public_key(cfg[k]) for k in names]
         sale = dict(launch=public_key(cfg["launch"]), lp_key=public_key(cfg["lpKey"])) if damm else {}
+        if "leanProgram" in cfg:
+            sale["lean_program"] = public_key(cfg["leanProgram"])
+            require(sale["lean_program"] in LEAN_BUILDS, "unsupported leanProgram")
         require(all(len(set(bytes(k))) > 1 for k in (*keys, *sale.values())), "placeholder or lab address")
         require(pda(SYSTEM, b"bungeefi-treasury-lab") not in (*keys, *sale.values()), "local lab program")
         authority = None if cfg[venue_pin] is None else public_key(cfg[venue_pin])
@@ -178,7 +191,8 @@ class Release:
         require(isinstance(payer, Pubkey) and payer.is_on_curve(), "payer must be an on-curve public key")
         if self.abi == V5:
             require(self.launch is not None and self.lp_key is not None, "missing launch or lpKey")
-            k = damm_addresses(self.market, self.observer, self.x, payer, self.launch, self.lp_key)
+            k = damm_addresses(self.market, self.observer, self.x, payer, self.launch, self.lp_key,
+                               lean_program=self.lean_program)
             require(k["pool"] == self.pair, "unexpected DAMM pool")
             self._exclude(k, TOKEN_2022, ATA)
             return k

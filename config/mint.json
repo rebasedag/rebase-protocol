@@ -1,0 +1,19 @@
+{
+  "cluster": "mainnet-beta",
+  "mint": "5tConchMtiR35zP76Vbz1uv8xoG5APhwchX36Cj8base",
+  "metadata": {
+    "address": "3nt5XWDokEjYK3qY8Y3GH95kttAbnQeURG6xa7SERUHE",
+    "uri": "https://gold-persistent-loon-459.mypinata.cloud/ipfs/bafkreih3byskyozzqlszpd7dsh5us5s3cznzlacjn5z2goulfdxk7qcrte",
+    "mutable": true
+  },
+  "mint_creation": {
+    "signature": "44pNhsLofgwH8RZW9ejEKfzTYpizxUVs7t9NvDVYsgLxjWB3TGu1Da9S6cMWWFLzG5KrCh6sjCaEABqvM14B9ZbD",
+    "finalized_slot": 484347710,
+    "verification_slot": 484347716
+  },
+  "destination_setup": {
+    "signature": "2TCZZjhpFMqKF8PgLLtD9Y6QVYYXadAJasK2NwibHkZbCoXPm2J8QhwSv3C9LETkbEBTa3p68pXxT4w9uvT74tVm",
+    "finalized_slot": 484347784,
+    "verification_slot": 484347790
+  }
+}

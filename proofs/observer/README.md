@@ -1,5 +1,7 @@
 # reBase observer price publication, all-time highs and 15% confirmation
 
+> **Superseded release.** This receipt belongs to the [previous program pair](../../config/superseded/dbff8e7/README.md#historical-lean-model-proofs). It does not cover the [replacement build](../../config/build.json).
+
 [Accepted Lean model proof](https://leanclient.app/proofs/6dda65e7af11f17ecc4a7d5c77422d16bad445d09c58ff5ab015e2c56c1f4635) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/observer)
 
 This Lean 4.36.0 statement models the reBase mainnet observer

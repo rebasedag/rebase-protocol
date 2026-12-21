@@ -1,0 +1,79 @@
+{
+  "bindings": {
+    "FEE_WALLET": "J4Yg7EzCHGca3wL2c6aadMXr61NeCzNTk1gCuEbW6GjV",
+    "OBSERVER": "9r6KKsvm1iubwQgDKstKQqyZJxXr7KYA9MvAPBvAb1R",
+    "POOL": "4QSLGZqeMd6jPRFnEE6nwcorfkiD7sRPkU1T91BrtbKF",
+    "ROUTER": "3KJ6NJxvb9oWT5xQ4XnNhnYfXVZ6QiMqztf1KV3nxfZN",
+    "VAULT_X": "BHEMR73HcjH3EF4y2nUfiaGwNJD3unMbRY8RyhZeapAd",
+    "VAULT_Y": "9PYsM6aDPkWT7JtRGqv7DHrjsgmiYdBsfxmhZmf6egye",
+    "X": "5tConchMtiR35zP76Vbz1uv8xoG5APhwchX36Cj8base"
+  },
+  "build": {
+    "clean_passes": 2,
+    "features": [
+      "mainnet"
+    ],
+    "locked": true,
+    "minimum_payload_bytes": {
+      "market": 231864,
+      "observer": 94608
+    },
+    "offline": true,
+    "recipe": "rebase-v5-sbf-3",
+    "remap_path_prefix": {
+      "cargo": "/cargo",
+      "source": "/src/rebase"
+    },
+    "rustc_metadata": {
+      "farm_lab": "rebase-v5-farm_lab",
+      "observation_lab": "rebase-v5-observation_lab",
+      "treasury_lab": "rebase-v5-treasury_lab"
+    },
+    "rustc_wrapper_sha256": "de7a37ae7e8f7232089df4686d957b7bafaf6fa631294ac22f49a66f02e0695a",
+    "target": "sbpfv3-solana-solana",
+    "toolchain": "1.95.0-sbpf-solana-v1.57",
+    "tools_sha256": {
+      "llvm/bin/ld.lld": "e54c88f3021702b13527e4b255e0e299420ebe11d17ece99a338a5d789ef18ed",
+      "llvm/bin/llvm-objcopy": "270cf4f66c8b504875d8b5a34161a44a9d00f3e7f1f483cf8e1323a4610ed17b",
+      "rust/bin/cargo": "c13a2c6dc68b95a0fd494d65a299264e4ad027544759a7291f6ccfcda4264603",
+      "rust/bin/rustc": "f7a4ec1b62e27fa990de4c9bd3c38eb7a5ba0a4f41b2e0929a0631c68c9c6e78",
+      "rust/lib/librustc_driver-2a4df693b7fcbc1e.so": "a8183361c7d671acdc139688a525cb598adab323cd7a05e49bf21dd1b0db071d",
+      "rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld": "5ed7b9f23fb5ba6930e39c3df877baffddcc596390eacc537980772671c517b8"
+    }
+  },
+  "elf_sha256": {
+    "market": "b1f1d4a73818cefc3f3e37883ce57bebaf3a663b507b8603230fb86083da5a48",
+    "observer": "2acfcf8035ee2ba94db171f149a125d365e8810d7c229ca270ae13d6cd4c1ae6"
+  },
+  "source_sha256": {
+    "programs/farm/Cargo.lock": "531dbfd8dd7e076b5d6f2e8b4e88435be748989efdb56d0881ebaccfbbb56e88",
+    "programs/farm/Cargo.toml": "bc15a46bb71e7151a9e74d741f4c0cf9c6f12a545e58142f9d4e3e5bcfbac427",
+    "programs/farm/src/fixture.rs": "5454579975db06d13b8461b4c90bd88335b5fc6ce6fbe655efd3932c58926882",
+    "programs/farm/src/lib.rs": "9b07cbcc82987803a5f0f65aaafe3bab3a0381f957f93bbb2bdd348cc80cc165",
+    "programs/farm/src/stream.rs": "de8d1a20b0c0e4d51f7b146aeb167eb3a4f8c0967ec860232a744ea2c78de8d8",
+    "programs/observation/Cargo.lock": "211bf27b862dec1f9ce5267f16bee58018e56a56061264e9d2e6c74b16935349",
+    "programs/observation/Cargo.toml": "69086d09db265ea607bde300d15bc4efeb17565c86d43c915dd9dbfcd5892dc5",
+    "programs/observation/src/classic.rs": "0c2ff2beccce93af6d4c1e120695a86defe4ee35b5b09d767dce9a62e4386f75",
+    "programs/observation/src/damm.rs": "beb3c8de201b34ce35f715e20966da19da726c79f027be73c17ff20ec559c3dc",
+    "programs/observation/src/damm_tests.rs": "ea1c323767510f8a40366325fcdb3f32805e8bb349795b37066b1bf476923a1a",
+    "programs/observation/src/filter.rs": "a12fa1210604a074ab3297a716e8db7786a09244ecf97a7f066f4b69198e04e4",
+    "programs/observation/src/instruction.rs": "64920a5d7d6553803c98802b43583a3389bfc74fb4c5588f12fca3e20da12b15",
+    "programs/observation/src/lib.rs": "3fe6d2f5bf59f4e349a2866897e1876673e5e7a9ccfee16ffe29759a0dc04849",
+    "programs/observation/src/live_rate.rs": "6b63f72c4658f531e573b5111a8f42d7a1b5b51d0bac628f0cde764e8aa5ce20",
+    "programs/observation/src/tests.rs": "520be90c528951d3df186468abac5c9e752d10d0ad22287ccc8256991cc27b03",
+    "programs/observation/src/venue_fees.rs": "837d0b3fdebf4c60a8d41483b9440c19accc8698f34b72f3cee03c93112293dd",
+    "programs/release/build_sbf.py": "3adc422a13398e9c3de0409a1dd74eecde174d2ff7ca352cab125f01f225342b",
+    "programs/treasury/Cargo.lock": "247bf17dca4a69ce33a3ec4f285d8449ddb55bda2a0a3507e28239e86091c534",
+    "programs/treasury/Cargo.toml": "a6a4769fb93a6caa43d3683d58236b39ab19f15e14bf23775b4149b129250c1d",
+    "programs/treasury/src/bootstrap.rs": "7a2d32f4ae76dc824199028f49d6523a7c76e594f1c4c50a4a8c5857a5b9fd05",
+    "programs/treasury/src/curve.rs": "ef9148736d1b3f001b807dfbccd7aa3de7f89549b30e20a718a7038a91754e53",
+    "programs/treasury/src/damm.rs": "340739051a05ce2499c6cba9e4bad15ab7aed3c1adb1f9eec80288ee5362ee51",
+    "programs/treasury/src/lib.rs": "1da39fb2bd834bc4ed29cef48ad0bfc5ef075e6ae4684685922d7f480a14b419",
+    "programs/treasury/src/live.rs": "db16ec046ff2a00b4cbf9d18644ec12d73daab9bd09924bf2b5f859cc1f63871",
+    "programs/treasury/src/lp_fees.rs": "8700c15c81f934a2fb76c50b40263f8785fbaf66035bc2557289ace79fa7e9a4",
+    "programs/treasury/src/market.rs": "02cf3ca49ce7f566ee80f6e89929dc2e333dbf756b88963162a060e18f2aa7e2",
+    "programs/treasury/src/price_guard.rs": "e475880e45331a0723217f9ece4f733f3a64c6fff9f130df3e112bee1fb85a24",
+    "programs/treasury/src/randomness.rs": "46bf0a9327c5343f1ae67360e5bcd15768ba15354bc968b49f012df690640758",
+    "programs/treasury/src/router.rs": "b3f5e667fd574404f93c548a1071e98d36b6ec77a29eef9c6edbc1de0c99f093"
+  }
+}

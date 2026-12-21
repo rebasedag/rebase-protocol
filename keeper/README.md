@@ -39,7 +39,7 @@ Treat integers as exact. Prices are lamports per whole X. X balances use million
 
 ## Release contract
 
-The v5 manifest is one JSON object with exactly these fields. The CLI requires `--version v5` by default. An explicit historical version must agree with its pinned manifest. There is no fallback. Loader pins and independent review of the compiled bindings are necessary because the public client cannot establish which addresses a custom program embeds from its ID alone.
+The v5 manifest is one JSON object. Only `leanProgram` is optional. The CLI requires `--version v5` by default. An explicit historical version must agree with its pinned manifest. There is no fallback. Loader pins and independent review of the compiled bindings are necessary because the public client cannot establish which addresses a custom program embeds from its ID alone.
 
 | Field | Value |
 |---|---|
@@ -47,11 +47,12 @@ The v5 manifest is one JSON object with exactly these fields. The CLI requires `
 | `market`, `observer` | Router and observer program IDs. The keeper requires both programs to have no upgrade authority. |
 | `x`, `pool` | Six-decimal classic SPL mint and customizable DAMM v2 X/wSOL pool |
 | `launch`, `lpKey` | Reviewed Lean launch account and the inherited position NFT mint at bytes 712–743 of its finalized record. Both are required base58 public keys. |
+| `leanProgram` | Reviewed Lean SOL DAMM v2 launcher ID. Omission selects Split for compatibility. Instant requires its explicit ID. |
 | `fee_wallet` | Deposit fee recipient for collision checks only. Never queried or included in the transaction |
 | `code` | Object with exactly `market`, `observer`, `cp`. Values are lowercase SHA-256 hex of loader-v3 ProgramData from byte 45 to the end, including padding |
 | `cp_authority` | DAMM upgrade authority public key, or JSON null for immutable code |
 
-The CLI rejects local fixture addresses. Check the [deployment record](../config/deployment.json) and verify the current ProgramData bytes and authorities on-chain before preparing a manifest.
+The CLI rejects local fixture addresses. The [finalized replacement](../config/deployment.json) records both reBase upgrade authorities as null. Verify both payloads, the external DAMM program and its authority before preparing a manifest. The [release records](../config/README.md#release-status) supply no sale or inherited NFT.
 
 The [transport](rpc.py) verifies mainnet genesis, reads programs, ProgramData and accounts in one confirmed batch and checks Clock against the context slot. The two sale pins let the keeper fetch the inherited accounts in that same batch. Each subsequent poll enforces a nonregressing minimum slot. The endpoint sees the payer and simulated bytes and can fabricate responses. Program hashes, upgrade authorities and simulation are point-in-time checks.
 
@@ -59,12 +60,12 @@ Each transaction must fit the legacy 1,232-byte limit and contains one zero sign
 
 ## Lean launch and custody
 
-The keeper pins the [SOL custom split release](https://github.com/Lean-Client/lean-launch/blob/main/SPLIT.md) at `9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs` in code. It requires a frozen loader-v3 program and checks the [registered](https://github.com/Lean-Client/lean-launch/blob/main/scripts/fair-launch-releases.json) 68,152-byte ELF against SHA-256 `2e1c6ebdf14be80d924cc9d1a64f765898ba0b77d45dd5bee89496a3b53661ab`. Any remaining loader padding must be zero. The router hash in the manifest must match the protocol digest at offset 504 of the sale record.
+The keeper accepts only the Split and Instant SOL DAMM v2 IDs in the [public account map](../config/accounts.json). [Executable pins](protocol.py) specify each launcher’s ELF length and SHA-256. The selected launcher must have no upgrade authority and any extra ProgramData bytes must be zero. The [fixture hashes](../programs/treasury/tests/lean_sale.md#reproduce-locally) identify both builds. A scheduled launch alone does not identify the launcher.
 
-Every poll, including observation during warmup, checks the [744-byte Lean record](https://github.com/Lean-Client/lean-launch/blob/main/web/INTERFACE.md#3-accounts) against the manifest. [Sale validation](launch.py) requires the Lean owner, `LLAUNCH1`, SOL quote, DAMM venue, finalized state 2, decimals 6/9, the reviewed X, pool and `lpKey`, a pro rata close, valid timing, accepted raise and claim totals, the router program and its canonical `mint` destination for both authority handovers. The keeper checks the unlocked NFT and selected fee terms in the record and validates the corresponding DAMM accounts.
+[`Bank.verify_launch()`](accounts.py) checks a finalized sale before adoption without authorizing work. [The decoder](launch.py) checks the 744-byte `LLAUNCH1` record, selected owner, authority bump, SOL quote, DAMM venue, final state, decimals, mint and pool. The recorded router ID and digest at offsets 472 and 504 must match the manifest. Both mint authority and the unlocked original LP must go to the router’s `mint` PDA. The live pool creator must be the selected launcher’s `[b"auth", launch]` PDA.
 
-- The contributor and pool amounts at offsets 224 and 232 must each be positive and sum to **100,000 X** (100,000,000,000 base units). The keeper sums the six allocation entries by kind and checks them against those amounts. Team and protocol token totals must be zero. The router creates empty custody at tag 6 and adopts the position at tag 3. It never mints the genesis supply.
-- The report shows `launch`, `lpKey` and `acceptedLamports = min(raised, hard)`, which must reach the positive soft cap. Caps come from the sale. For the pinned protocol handover, `poolQuoteLamports = floor(accepted × 9500 / 10000)` and `leanFeeLamports = floor(accepted / 20)`. Separate floors can leave one lamport at the protocol PDA, shown in `protocolRoundingLamports`. Lean may route up to 16 lamports of venue remainder to buyback.
+Every polling snapshot checks the inherited and working positions, including observation during warmup. Reports include `leanProgram`, `launch`, `lpKey`, `passiveLiquidity` and `workingLiquidity`. Polling ignores sale timing, fill policy, allocations, contributions, claims and the launch record’s copy of fees. Review [sale terms](../docs/protocol.md#launch-and-handover) separately.
+
 - [Bindings](protocol.py) derive the pool under `cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG` from `cpool` and the mints sorted by descending bytes. The vault seeds are `token_vault`, mint, pool. Pool authority and event use `pool_authority` and `__event_authority`. Each 408-byte DAMM position derives from `position` and its own NFT mint.
 
 | Role | NFT mint | Token-2022 holding account | Holder |
@@ -72,7 +73,7 @@ Every poll, including observation during warmup, checks the [744-byte Lean recor
 | Working | Router `position` PDA | DAMM `position_nft_account` PDA for that mint, 165 bytes | Router `lp` PDA |
 | Passive | Lean `lpKey`, called `passive` in the role map | Associated token account derived from holder, Token-2022 and `lpKey`, 170 bytes with ImmutableOwner | Router `mint` PDA |
 
-Both positions must be unlocked. Tag 3 leaves `floor(inherited L / 100)` passive and redeposits the rest into the working position subject to rounding. Lean does not record original L. The keeper checks whether the observed `passiveLiquidity` is consistent with the opening square root and the two original deposits. It inverts DAMM's rounded-up deposit equations allowing [Lean's settlement dust](https://github.com/Lean-Client/lean-launch/blob/ceab4d03d48d27b50e239faac96bb4fb71572347/LeanLaunch/Program.lean) of up to `floor(pool_x / 100000)` X base units and 16 lamports. Here `pool_x` is the pool allocation in base units from the finalized sale. Exact historical L requires the finalization transaction. Current working liquidity can change and unrelated LPs may join.
+Both positions must be unlocked. At adoption tag 3 retains `floor(inherited L / 100)` in the original position. The keeper checks that current passive, working and permanently locked liquidity together fit within the live total. Working liquidity can change and unrelated LPs may join. Polling does not reconstruct opening deposits or impose a continuing ratio.
 
 ## DAMM v2 instructions
 
@@ -89,11 +90,11 @@ The [builders](damm.py) use one byte of instruction data. Ordered account names 
 
 **Tag 2 requires 21 accounts.** Include the observer's read-only `observations` PDA (303 bytes, `DAMMOBS1`) immediately before writable `farm` for every reprice, including burns and zero changes. Only `observe` writes history. Rebuild old 20-account transactions. The router rejects missing or invalid history, including a head timestamp that differs from the latest publication.
 
-Both Lean finalization orders derive the same pool PDA. In SOL-only mode wSOL must be token B. The keeper accepts only matching mint and vault pairs at offsets 168–295, either `x y rx ry` or `y x ry rx`. The report sets `quoteFirst` to true for wSOL first. The instruction accounts above always stay in X/Y order. The keeper maps opening deposits, live inventory, recorded amounts and protocol fees into X/Y before checking custody and backing.
+Both Lean finalization orders derive the same pool PDA. In SOL-only mode wSOL must be token B. The keeper accepts only matching mint and vault pairs at offsets 168–295, either `x y rx ry` or `y x ry rx`. The report sets `quoteFirst` to true for wSOL first. The instruction accounts above always stay in X/Y order. The keeper maps live inventory, recorded amounts and protocol fees into X/Y before checking custody and backing.
 
 For the native Q64.64 square root `s`, the observer price in lamports per whole X is `floor(10^6 × s² / 2^128)` with X first or `floor(10^6 × 2^128 / s²)` with wSOL first. Both round once. Depth and swap screening follow the router's native A/B arithmetic. Selling X inputs A when X is first and B when wSOL is first. Buying X uses the opposite direction.
 
-The [snapshot checks](accounts.py) cover executable pins, ownership, SPL mint authority, decimals, token state, wrapped backing and recorded balances. [DAMM checks](damm_state.py) require the enabled 1,112-byte layout 1 pool, a supported fixed or linear schedule, matching dynamic fee parameters, the selected collection mode and no compounding. Timestamp activation (byte 480 = 1) must equal Lean finalization time and be at or before the bank's Unix time. The opening square root at 152 must lie strictly between `4295048016` and `79226673521066979257578248091`. The live square root at 456 can move independently. The keeper uses the full range for inventory, depth and swap screening. It accepts positive observer samples below one million lamports per X. A spot below one lamport cannot produce a valid sample. Third-party liquidity counts toward trade depth. Fees and unsolicited transfers do not.
+The [snapshot checks](accounts.py) cover executable pins, ownership, SPL mint authority, decimals, token state, wrapped backing and recorded balances. [DAMM checks](damm_state.py) require the enabled 1,112-byte layout 1 pool, a supported fixed or linear schedule, valid live dynamic fee parameters, a supported collection mode and no compounding. With timestamp activation (byte 480 = 1), the activation time must be positive and no later than the bank clock. The opening square root at 152 must lie strictly between `4295048016` and `79226673521066979257578248091`. The live square root at 456 can move independently. The keeper uses the full range for inventory, depth and swap screening. It accepts positive observer samples below one million lamports per X. A spot below one lamport cannot produce a valid sample. Third-party liquidity counts toward trade depth. Fees and unsolicited transfers do not.
 
 ### Observations and settlement
 
@@ -129,7 +130,7 @@ Use a single authenticated bank and a map from public keys to `solders.account.A
 ```python
 from keeper import damm
 
-keys = damm.addresses(market, observer, x, payer, launch, lp_key)
+keys = damm.addresses(market, observer, x, payer, launch, lp_key, lean_program=lean_program)
 keys["fee_wallet"] = excluded_wallet
 due = damm.eligible_at(keys, accounts, now)
 if now >= due and damm.read_feed(keys, accounts, now):

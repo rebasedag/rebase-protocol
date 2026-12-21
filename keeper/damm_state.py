@@ -1,6 +1,6 @@
 """Read-only v5 checks and integer estimates. No estimate becomes an instruction argument."""
 
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from struct import pack, unpack_from
 
 from .protocol import CP, TOKEN_2022, require
@@ -27,7 +27,7 @@ def wide(data, offset):
 
 @dataclass(frozen=True)
 class FeeTerms:
-    """Immutable fields in Lean record order, starting at byte 602."""
+    """DAMM v1 linear scheduler and volatility parameters."""
     collect: int
     dynamic: int
     periods: int
@@ -39,22 +39,29 @@ class FeeTerms:
     dyn_reduction: int
     max_volatility: int
     control: int
+    announcement: InitVar[bool] = field(default=True, kw_only=True)
 
-    def __post_init__(self):
+    def __post_init__(self, announcement):
         require(self.collect in (0, 1) and self.dynamic in (0, 1), "invalid DAMM fee mode")
         require((self.periods == self.period == self.reduction == 0 or
-                 (self.periods > 0 and self.period > 0 and self.reduction > 0
-                  and self.periods * self.period <= 86_400))
-                and self.cliff <= 500_000_000
-                and 100_000 <= self.cliff - self.periods * self.reduction <= 100_000_000,
+                 (self.periods > 0 and self.period > 0 and self.reduction > 0))
+                and 0 <= self.periods * self.reduction <= self.cliff <= MAX_FEE_V1,
                 "invalid DAMM linear fee schedule")
         if self.dynamic:
-            require(self.filter_period < self.decay and self.dyn_reduction < 10_000
-                    and max(self.max_volatility, self.control) <= 0xffffff,
+            require(self.filter_period < self.decay and self.dyn_reduction < 10_000,
                     "invalid DAMM dynamic fee terms")
         else:
             require(not any((self.filter_period, self.decay, self.dyn_reduction,
                              self.max_volatility, self.control)), "unexpected dynamic fee terms")
+        if announcement:
+            self._check_announcement()
+
+    def _check_announcement(self):
+        """Preserve the constructor contract used by programs.handover outside the keeper."""
+        require(self.periods * self.period <= 86_400 and self.cliff <= 500_000_000
+                and 100_000 <= self.cliff - self.periods * self.reduction <= 100_000_000,
+                "invalid DAMM linear fee schedule")
+        require(max(self.max_volatility, self.control) <= 0xffffff, "invalid DAMM dynamic fee terms")
 
     def base_at(self, elapsed):
         steps = min(self.periods, elapsed // self.period) if self.period else 0
@@ -62,14 +69,14 @@ class FeeTerms:
 
 
 def pool_fees(data, now, quote_first):
-    # Pool is zero-copy aligned, unlike the packed Lean terms. Mode zero is
-    # linear by timestamp, including a fixed fee with zero reductions.
+    # Aligned pool mode zero is linear by timestamp, including a fixed fee
+    # with zero reductions. V5 expects B-only collection to charge wSOL.
     require(not any(data[16:22]) and not any(data[40:48]) and not any(data[54:56])
             and not (quote_first and data[484]), "unsupported DAMM fee mode or SOL order")
     periods, period, reduction = unpack_from("<HQQ", data, 22)
     maximum, control, step, window, decay, factor = unpack_from("<II4H", data, 64)
     terms = FeeTerms(data[484], data[56], periods, u64(data, 8), period, reduction,
-                     window, decay, factor, maximum, control)
+                     window, decay, factor, maximum, control, announcement=False)
     if not terms.dynamic:
         require(not any(data[56:152]), "unexpected DAMM dynamic fee state")
         return terms, 0
@@ -80,6 +87,7 @@ def pool_fees(data, now, quote_first):
     # update_pre_swap refreshes references only. DAMM charges the stored
     # accumulator on this swap, then updates it using the resulting root.
     variable = ((accumulator * step) ** 2 * control + 99_999_999_999) // 100_000_000_000
+    require(terms.cliff + variable < Q, "DAMM fee overflow")
     return terms, variable
 
 
@@ -141,15 +149,10 @@ class Pool:
     def input_is_a(self, sale):
         return sale != self.quote_first
 
-    def inventory_ratios(self, root):
-        """Exact X and Y per unit of L for either the opening or live root."""
-        return self.xy((HIGH - root, HIGH * root), (root - LOW, 1 << 128))
-
     def inventory(self, liquidity=None):
         # Active inventory only. Vault donations, protocol fees and LP fees are excluded.
         n = self.liquidity if liquidity is None else liquidity
-        (xn, xd), (yn, yd) = self.inventory_ratios(self.root)
-        return n * xn // xd, n * yn // yd
+        return self.xy(n * (HIGH - self.root) // (HIGH * self.root), n * (self.root - LOW) >> 128)
 
     def depth(self, sale):
         x, y = self.inventory()

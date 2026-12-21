@@ -1,17 +1,20 @@
 """Exercise public launch preflight against the actual Lean instruction and custody."""
+from base64 import b64encode
 from dataclasses import astuple
 from struct import pack_into
 from unittest.mock import patch
 from solders.account import Account
 from solders.instruction import AccountMeta, Instruction
+from solders.pubkey import Pubkey
 from damm_vm import READER
 from solders.transaction import Transaction
 from solders.transaction_metadata import FailedTransactionMetadata
 from lean_sale import Sale, _fixture, END, DAY, SOL, SYSTEM, addresses, LEAN_FEES, form_fees
 from programs.handover import (validate_announcement, validate_escrow_handoff, check_destination,
                                lp_rent, setup_instructions, TOKEN, ORIGINAL_ROUTER, LAUNCH_SUPPLY,
-                               FLEX_V3_ROUTER, STATIC_FEES, FEE_LAYOUT, announcement_fees)
-from keeper.protocol import damm_addresses
+                               FLEX_V3_ROUTER, FROZEN_ROUTER, STATIC_FEES, FEE_LAYOUT, announcement_fees,
+                               INSTANT, compare_terms, review_announcement, review_handoff, validate_snapshot)
+from keeper.protocol import ATA, damm_addresses, pda
 
 
 def rejected(fn, *args):
@@ -62,6 +65,69 @@ def fee_checks(s):
     print("PASS Lean 42-byte fees, schedule rounding, bounds and dynamic fields")
 
 
+def observed(s, roles=None):
+    """Exercise the same base64 account reader as the offline --sale command."""
+    keys = dict(sale=s.sale, mint=s.x, escrow=s.vault)
+    if roles:
+        for name in ('pool', 'passive', 'passivePosition', 'passiveNFTAccount'):
+            keys[name] = roles[name]
+    rows = {}
+    for name, key in keys.items():
+        acc = s.vm.get_account(key)
+        rows[name] = dict(owner=str(acc.owner), executable=acc.executable, lamports=acc.lamports,
+                          data=[b64encode(acc.data).decode(), 'base64'])
+    export = dict(keys={name: str(key) for name, key in keys.items()}, accounts=rows)
+    return validate_snapshot(export, s.router, s.x, s.digest,
+                             lp_key=roles['passive'] if roles else None)
+
+
+def preflight_variants(s):
+    """Use the fixture's resolved accounts and actual bound router digest."""
+    ix = s.announcement
+    # Only the bytes of the old deployments impose these restrictions.
+    def historical(digest, buyers, fees=STATIC_FEES, fill=0):
+        raw = bytearray(ix.data)
+        raw[132:164] = digest
+        raw[196] = fill
+        pack_into('<Q', raw, 47, buyers)
+        pack_into('<Q', raw, 56, LAUNCH_SUPPLY - buyers)
+        old = with_fees(Instruction(ix.program_id, bytes(raw), ix.accounts), fees)
+        return validate_announcement(old, s.router, s.x, digest)
+
+    assert historical(ORIGINAL_ROUTER, LAUNCH_SUPPLY//10) == s.recipient
+    rejected(historical, ORIGINAL_ROUTER, LAUNCH_SUPPLY//10 + 1)
+    for digest in (ORIGINAL_ROUTER, FLEX_V3_ROUTER):
+        rejected(historical, digest, LAUNCH_SUPPLY//10, LEAN_FEES)
+    rejected(historical, FROZEN_ROUTER, s.buyers, LEAN_FEES, 1)
+
+    # Change launcher, fill, wallet suffix and timing on the observed message.
+    # No mutation is submitted to the VM or treated as an executed announcement.
+    for program, start in ((ix.program_id, END-DAY), (INSTANT, 0), (INSTANT, END-2*DAY+1)):
+        auth, bump = Pubkey.find_program_address([b'auth', bytes(s.sale)], program)
+        metas = ix.accounts
+        metas[3] = AccountMeta(pda(ATA, auth, TOKEN, s.x), False, True)
+        metas[5] = AccountMeta(auth, False, False)
+        transfer = Instruction(TOKEN, bytes([6, 0, 1]) + bytes(auth),
+                               [AccountMeta(s.x, False, True), AccountMeta(s.payer, True, False)])
+        for fill in (0, 1):
+            raw = bytearray(ix.data)
+            raw[1], raw[196] = bump, fill
+            pack_into('<QQ', raw, 2, start, start + DAY)
+            pack_into('<Q', raw, 34, 8500)
+            pack_into('<Q', raw, 47, s.buyers - 2)
+            pack_into('<Q', raw, 65, 1)
+            pack_into('<Q', raw, 74, 1)
+            if fill:
+                raw.extend(SOL.to_bytes(8, 'little'))
+            other = Instruction(program, bytes(raw), metas)
+            info = review_handoff([transfer, other], s.router, s.x, s.digest, now=END-2*DAY)
+            assert info['destination'] == s.recipient
+            assert not compare_terms(info, fill=fill, window=(start, start + DAY), fees=s.fees,
+                                     pool_bps=8500, wallet_limit=SOL if fill else 0,
+                                     team=1, protocol=1, contributors=s.buyers - 2)
+            assert compare_terms(info, pool_bps=9500) == {'pool_bps': (9500, 8500)}
+
+
 def main():
     vm, router, mint = _fixture()
     s = Sale(vm,router,mint)
@@ -73,34 +139,13 @@ def main():
     check_destination(roles,snapshot,rent)
     s.announce(SOL,2*SOL)
     fee_checks(s)
-    def accept(ix):
-        return validate_announcement(ix,router,mint,s.digest,soft=SOL,hard=2*SOL,fees=s.fees)
-    ix=s.announcement
-    assert accept(ix)==s.recipient
-    def split(buyers, pool, digest=s.digest, extra=None):
-        data=bytearray(ix.data)
-        data[47:55]=buyers.to_bytes(8,'little')
-        data[56:64]=pool.to_bytes(8,'little')
-        data[132:164]=digest
-        if extra is not None:
-            data[extra]=1
-        return Instruction(ix.program_id,bytes(data),ix.accounts)
-    for buyers in (1, 51_280_000_000, 52_630_000_001, 9_999_000_000, LAUNCH_SUPPLY-1):
-        pool=LAUNCH_SUPPLY-buyers
-        assert accept(split(buyers,pool))==s.recipient
-        rejected(accept,split(buyers,pool-1))
-        rejected(accept,split(buyers,pool+1))
-    for buyers in (0,LAUNCH_SUPPLY):
-        rejected(accept,split(buyers,LAUNCH_SUPPLY-buyers))
-    for offset in (65,74):
-        rejected(accept,split(1,LAUNCH_SUPPLY-1,extra=offset))
-    def original(buyers, digest=ORIGINAL_ROUTER, fees=STATIC_FEES):
-        old = with_fees(split(buyers,LAUNCH_SUPPLY-buyers,digest), fees)
-        return validate_announcement(old,router,mint,digest,soft=SOL,hard=2*SOL)
-    assert original(LAUNCH_SUPPLY//10)==s.recipient
-    rejected(original,LAUNCH_SUPPLY//10+1)
-    for digest in (ORIGINAL_ROUTER, FLEX_V3_ROUTER):
-        rejected(original, LAUNCH_SUPPLY//10, digest, LEAN_FEES)
+    ix = s.announcement
+    info = observed(s)
+    assert info['state'] == 'announced'
+    assert not compare_terms(info, soft=SOL, hard=2*SOL, wallet_limit=0,
+                             window=(END-DAY, END), fees=s.fees, contributors=s.buyers)
+    preflight_variants(s)
+
     def handoff(batch):
         return validate_escrow_handoff(batch,router,mint,s.digest,soft=SOL,hard=2*SOL,
             now=END-2*DAY,window=(END-DAY,END))
@@ -110,12 +155,7 @@ def main():
     rejected(handoff,[ix])
     rejected(handoff,[ix,transfer])
     rejected(handoff,[Instruction(TOKEN,bytes([6,0,1])+bytes(s.recipient),transfer.accounts),ix])
-    def limit(n):
-        capped=Instruction(ix.program_id,ix.data+n.to_bytes(8,'little'),ix.accounts)
-        return validate_announcement(capped,router,mint,s.digest,soft=SOL,hard=2*SOL,wallet_limit=n)
-    for n in (0,9_999_999,2*SOL+1):
-        rejected(limit,n)
-    assert limit(10_000_000)==limit(2*SOL)==s.recipient
+    rejected(handoff, [transfer, Instruction(ix.program_id, ix.data + bytes(8), ix.accounts)])
     # The optional wallet cap follows the entire 32-byte reserved config.
     for cap in (0, 10_000_000):
         for offset in (272, 303):
@@ -131,10 +171,25 @@ def main():
                 assert "empty AMM config" in str(exc), exc
             else:
                 raise AssertionError("DAMM v2 cannot specify an AMM config")
-    for offset in (0,1,18,26,34,42,45,47,56,100,132,164,196,197,240,*range(198,240)):
-        data=bytearray(ix.data)
-        data[offset]^=1
-        rejected(accept,Instruction(ix.program_id,bytes(data),ix.accounts))
+    for offset in (0, 1, 42, 43, 44, 45, 100, 132, 164, 197, 240):
+        data = bytearray(ix.data)
+        data[offset] ^= 1
+        rejected(handoff, [transfer, Instruction(ix.program_id, bytes(data), ix.accounts)])
+    # A valid change to the draft is visible to the owner. Invalid fee
+    # encodings still fail even without providing any expected terms.
+    for offset in (18, 26, 34, 47, 56, 196, *range(198, 240)):
+        data = bytearray(ix.data)
+        data[offset] ^= 1
+        other = Instruction(ix.program_id, bytes(data), ix.accounts)
+        try:
+            changed = review_announcement(other, router, mint, s.digest)
+        except ValueError:
+            assert 198 <= offset < 240
+            rejected(announcement_fees, other)
+        else:
+            assert compare_terms(changed, soft=SOL, hard=2*SOL, pool_bps=9500, fill=0,
+                                 contributors=s.buyers, pool_tokens=s.pool_x, fees=s.fees)
+
     def cannot_adopt():
         tx=Transaction.new_signed_with_payer(setup_instructions(roles,6),s.payer,
                                               [s.launcher],vm.latest_blockhash())
@@ -145,8 +200,9 @@ def main():
     cannot_adopt()
     s.clock(END-DAY-1)
     s.reclaim()
+    rejected(observed, s)
     cannot_adopt()
-    print("PASS destination rent, exact fee consent, rejection during escrow and after reclaim")
+    print("PASS Split/Instant preflight, owner comparisons, destination rent, escrow and reclaim")
     # Permissionless activation can precede claims. The entitlement must
     # survive activation and the claim must not touch the working position.
     vm, router, mint = _fixture()
@@ -163,6 +219,9 @@ def main():
         print("PASS Lean rejects SOL-only wSOL/X Finalize with error 22")
     s.finalize(50*SOL)
     roles=damm_addresses(router,READER,mint,s.payer,s.sale,addresses(vm,s.sale)['passive'])
+    info = observed(s, roles)
+    assert info['state'] == 'finalized' and info['destination'] == s.recipient
+    assert info['passiveNFTAccount'] == roles['passiveNFTAccount']
     needed=lp_rent(vm.minimum_balance_for_rent_exemption)
     def setup(tag,low=False):
         tx=Transaction.new_signed_with_payer(setup_instructions(roles,tag),s.payer,
@@ -185,7 +244,7 @@ def main():
     before=[vm.get_account(roles[k]) for k in ('pool','workPosition','passivePosition','farm')]
     s.claim(receipt)
     assert before==[vm.get_account(roles[k]) for k in ('pool','workPosition','passivePosition','farm')]
-    print("PASS authority and wallet-limit checks, LP rent boundary, compute budget, claims after activation")
+    print("PASS finalized receipt and mint authority, LP rent boundary, compute budget, claims after activation")
 
 
 if __name__=='__main__':

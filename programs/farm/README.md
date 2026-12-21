@@ -1,6 +1,6 @@
 # SOL farm · v5 router
 
-The [router](../treasury/src/lib.rs) links `farm-lab` with `integrated`. The farm has no separate entrypoint in this build. Router tag 6 allocates a zeroed `farm` PDA. Tag 3 activates it once after verifying the DAMM v2 launch. Deposits require activation. Market settlement works with zero farmers.
+The [router](../treasury/src/lib.rs) links `farm-lab` with `integrated`. The farm has no separate entrypoint in this build. Router tag 6 allocates a zeroed `farm` PDA. Tag 3 activates it once after [checking custody and adopting the original DAMM v2 position](../../docs/protocol.md#launch-and-handover). Deposits require activation. Market settlement works with zero farmers.
 
 ## Wallet instructions
 

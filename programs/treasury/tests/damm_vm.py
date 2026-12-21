@@ -4,6 +4,7 @@ With --bound, REBASE_VM_DIR selects a local market.so and observer.so pair.
 REBASE_FEE_CASE=lean selects Lean's SOL-only, dynamic 50% to 2% schedule.
 """
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import sys
@@ -55,6 +56,13 @@ if REHEARSAL:
     if BOUND and os.environ.get('REBASE_VM_DIR'):
         pair = Path(os.environ['REBASE_VM_DIR']).resolve(strict=True)
         router_file, observer_file = str(pair/'market.so'), str(pair/'observer.so')
+    if BOUND:
+        record = json.loads((ROOT/'config'/'build.json').read_bytes())
+        if record['bindings'] != {k: str(v) for k, v in binding.items()}:
+            raise ValueError('mainnet bindings differ from build record')
+        for role, filename in (('market', router_file), ('observer', observer_file)):
+            if sha256((TEMP/filename).read_bytes()).hexdigest() != record['elf_sha256'][role]:
+                raise ValueError(f'{role} payload differs from build record')
 
 def u(n, size=8):
     return n.to_bytes(size, 'little')
@@ -84,7 +92,8 @@ class Lab:
                                 buyer=self.user if claimed else None, fees=self.fees)
         received = lean_sale.addresses(vm,sale)
         self.reverse = lean_sale.QUOTE_FIRST
-        k = self.k = damm.addresses(MARKET, READER, X, self.payer.pubkey(), sale, received['passive'])
+        k = self.k = damm.addresses(MARKET, READER, X, self.payer.pubkey(), sale, received['passive'],
+                                    lean_program=vm.get_account(sale).owner)
         k2 = self.keys = dict(k, user=user, fee=FEE, stake=pda(MARKET,b'stake',user),
                             ux=pda(ATA,user,TOKEN,X),uy=pda(ATA,user,TOKEN,k['y']),t22=TOKEN_2022)
         self.clock(0)
@@ -393,11 +402,8 @@ def shared():
 def launch_checks():
     def before(m):
         # Invalid records are rejected before touching the inherited liquidity.
-        for role,offset in [('launch',11),('launch',16),('launch',224),('launch',232),
-                            ('launch',240),('launch',456),('launch',448),('launch',320),
-                            ('launch',464),('launch',472),('launch',536),('launch',601),
-                            *(('launch',i) for i in (602,603,604,606,614,622,630,632,634,636,640)),
-                            ('launch',644),('launch',712),('passiveNFTAccount',32),
+        for role,offset in [('launch',0),('launch',11),('launch',16),('launch',320),
+                            ('launch',712),('passiveNFTAccount',32),('pool',648),
                             ('passivePosition',184),('pool',480),('pool',424)]:
             key=m.k[role]
             saved=m.vm.get_account(key)
@@ -407,6 +413,16 @@ def launch_checks():
             m.call(3,m.init_roles,fail='InvalidSeeds' if offset==712 else 'InvalidAccountData')
             m.vm.set_account(key,saved)
         m.call(3,m.init_roles.replace('launch ','user '),fail='InvalidAccountData')
+        # A receipt copy cannot establish provenance under another owner or key.
+        key = m.k['launch']
+        receipt = m.vm.get_account(key)
+        m.vm.set_account(key,Account(receipt.lamports,receipt.data,Pubkey.new_unique()))
+        m.call(3,m.init_roles,fail='InvalidAccountData')
+        m.vm.set_account(key,receipt)
+        m.keys['copy'] = Pubkey.new_unique()
+        m.vm.set_account(m.keys['copy'],receipt)
+        m.call(3,m.init_roles.replace('launch ','copy '),fail='InvalidAccountData')
+        del m.keys['copy']
         m.trade(10*SOL)
         m.outside()
         m.trade(100*UNIT,True)

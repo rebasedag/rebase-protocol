@@ -12,7 +12,7 @@ def releases(m):
     hashes = {r: digest((lab.TEMP / f).read_bytes()) for r, f in codes.items()}
     k = m.k
     return Release(k["market"], k["observer"], k["x"], k["pool"], lab.FEE, hashes,
-                   None, launch=k["launch"], lp_key=k["passive"])
+                   None, launch=k["launch"], lp_key=k["passive"], lean_program=k["lean"])
 
 
 def due(m, release):

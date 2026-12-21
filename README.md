@@ -15,17 +15,23 @@
   <a href="docs/testing.md">Build and test</a>
 </p>
 
-## Mainnet deployment
+## Replacement mainnet release
 
-[Router](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) and [observer](https://explorer.solana.com/tx/EXWAQYDkn6YqWq1uWzjHmGW79KeCGYHT37mMoNk95frwGvbhNvtdhaZf7rLRemTBKsBrXcux9USprLdLD1vwmMP) now read the fee settings selected at launch. The router supports SOL-only collection and permissionless [LP fee claims](programs/lp_fees.py).
+**Both reBase programs are immutable.** The [finalization transaction](https://explorer.solana.com/tx/2cfM5RSsDra2FDm3voGEGjZ7nJuEcnyk579G4RwWGRTgHN5GBM5XC3JQPC3FZzCQgCtsKHZYe7MdhLSXYVdGXa8m) removed both upgrade authorities at slot 484,348,360. The [deployment record](config/deployment.json) confirms unchanged payloads and null authorities at slot 484,348,367. Both hashes match the [reproducible build](docs/testing.md#expected-build-outputs).
 
-The [mainnet mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued **100,000 reBase** to the launching wallet. Both reBase programs are **immutable**. [One transaction](https://explorer.solana.com/tx/2L1n2JWvNTSEsWyKchnX5o9VRjesB8YXyoX4WdWCXBVLf3KQNGT3NcrpoLPNqx16J7taWCfHM3xJLRqLUZwUUXfH) permanently removed both upgrade authorities at slot 484,337,082. The program hashes stayed the same. The external DAMM v2 program has its own upgrade authority. Farm activation requires a separate sale and pool handover. See the [deployment record](config/deployment.json) for the latest recorded router and observer status.
+| Role | Mainnet address | Transaction slot |
+| --- | --- | ---: |
+| Router and farm | [`3KJ6NJxvb9oWT5xQ4XnNhnYfXVZ6QiMqztf1KV3nxfZN`](https://explorer.solana.com/address/3KJ6NJxvb9oWT5xQ4XnNhnYfXVZ6QiMqztf1KV3nxfZN) | [484347611](https://explorer.solana.com/tx/3aUSj34ikp6ib41JR5NmwH9DWks2MJHMUC6hgG5jPU7ssmVmzKHpX5hpUHiWLuWCF9Pj3wQWYBtR8ZWxvdD4FwJo) |
+| Observer | [`9r6KKsvm1iubwQgDKstKQqyZJxXr7KYA9MvAPBvAb1R`](https://explorer.solana.com/address/9r6KKsvm1iubwQgDKstKQqyZJxXr7KYA9MvAPBvAb1R) | [484346565](https://explorer.solana.com/tx/45KFyeFocEeeU6cecoriHY6aM3utnow8TyoNcTbZVWjnRDF9B3nK1fMmmrzbviXiQnubyKi9dFMhxBkNoVDwJ41Q) |
+| reBase mint | [`5tConchMtiR35zP76Vbz1uv8xoG5APhwchX36Cj8base`](https://explorer.solana.com/address/5tConchMtiR35zP76Vbz1uv8xoG5APhwchX36Cj8base) | [484347710](https://explorer.solana.com/tx/44pNhsLofgwH8RZW9ejEKfzTYpizxUVs7t9NvDVYsgLxjWB3TGu1Da9S6cMWWFLzG5KrCh6sjCaEABqvM14B9ZbD) |
 
-The [launch terms](docs/protocol.md#launch-and-handover) divide the full supply between contributors and the pool. Both allocations must be positive. The sale sets their proportions. The pool also receives 95% of accepted SOL, rounded down.
+The [mint metadata](config/README.md#token-metadata) remains mutable. Program finalization is separate from mint authority, the [destination setup](https://explorer.solana.com/tx/2TCZZjhpFMqKF8PgLLtD9Y6QVYYXadAJasK2NwibHkZbCoXPm2J8QhwSv3C9LETkbEBTa3p68pXxT4w9uvT74tVm) and farm activation. Meteora DAMM v2 is an external program with its own authority.
+
+The [handover](docs/protocol.md#launch-and-handover) supports Lean Split and Instant SOL launches into DAMM v2. The router authenticates the original position through the pool creator. The keeper verifies the selected launcher and handover. Lean controls the sale terms. **This release identifies no sale or contribution address.** A sale tied to the previous router or mint cannot activate this pair.
 
 ## How it works
 
-Deposit SOL to earn a share of daily reBase issuance. Withdraw your full stake to collect SOL and accrued tokens together. Separately, the protocol adjusts the supply of reBase in a Meteora DAMM v2 pool as the market moves.
+After adoption activates the farm, SOL deposits earn a share of daily reBase issuance. A full withdrawal collects the stake and accrued tokens together. Separately, the protocol adjusts the supply of reBase in a Meteora DAMM v2 pool as the market moves.
 
 | When the price moves | What the protocol does |
 | --- | --- |
@@ -55,6 +61,7 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r keeper/requirements.txt
 python -B -m unittest discover -s keeper -t .
+python -B -m unittest programs.test_handover
 cargo test --locked --manifest-path programs/treasury/Cargo.toml --features local-fixture,damm-v2
 ```
 
@@ -64,7 +71,7 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1`. The [bui
 
 The [offline builder](docs/testing.md#reproduce-the-mainnet-binaries) pins the compiler and builds both programs twice. The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
 
-Lean Directory lists the [router](https://leanclient.app/p/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya/mainnet-beta) and [observer](https://leanclient.app/p/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs/mainnet-beta). The [four accepted model proofs](docs/testing.md#lean-model-proofs) cover pricing, rates, settlement, treasury accounting, flexible launch allocations and farming. Each signed receipt matched the [deployed payload](config/deployment.json) at check time. The proofs cover mathematical models. They do not establish that every Rust or compiled instruction implements those models.
+The [superseded release](config/superseded/dbff8e7/README.md) preserves the earlier addresses, deployment, finalization and four accepted Lean model receipts. None of those receipts apply to the replacement binaries. See [proof scope](docs/testing.md#lean-model-proofs).
 
 Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable and its upgrade authority independently before using a deployment.
 

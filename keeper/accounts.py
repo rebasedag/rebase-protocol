@@ -8,7 +8,7 @@ from solders.pubkey import Pubkey
 
 from . import correction, damm, damm_state, rates
 from .launch import decode_sale
-from .protocol import (ABI, CP, DLMM, LEAN, LOADER, SYSTEM, TOKEN, V3, V4, V5, Refused, Snapshot,
+from .protocol import (ABI, CP, DLMM, LEAN_BUILDS, LOADER, SYSTEM, TOKEN, V3, V4, V5, Refused, Snapshot,
                        damm_eligible_at, digest, require)
 from .rpc import number
 
@@ -16,8 +16,6 @@ NATIVE = Pubkey.from_string("NativeLoader1111111111111111111111111111111")
 LEGACY = Pubkey.from_string("BPFLoader2111111111111111111111111111111111")
 SYSVAR = Pubkey.from_string("Sysvar1111111111111111111111111111111111111")
 TICK_V3 = Struct("<BQQ11QB")  # tag, time, consumed high, upcoming gross slices, sale tenths
-# Lean-Client/lean-launch scripts/fair-launch-releases.json, split DAMM v2.
-LEAN_BUILD = (68_152, "2e1c6ebdf14be80d924cc9d1a64f765898ba0b77d45dd5bee89496a3b53661ab")
 
 
 def u64(data, offset):
@@ -69,8 +67,9 @@ class Bank:
                      data[12] == 1 and data[13:45] == bytes(expected)),
                     f"unexpected {name} upgrade authority")
             if name == "lean":
-                size, pin = LEAN_BUILD
-                require(digest(data[45:45+size]) == pin and not any(data[45+size:]), "lean code changed")
+                size, pin = LEAN_BUILDS[self.keys["lean"]]
+                require(len(data) >= 45 + size and digest(data[45:45+size]) == pin
+                        and not any(data[45+size:]), "lean code changed")
             else:
                 require(digest(data[45:]) == self.release.code[name], f"{name} code changed")
         for name in ("system", "compute"):
@@ -116,16 +115,20 @@ class Bank:
                 and y[44:50] == bytes([9, 1, 0, 0, 0, 0]), "invalid mint or issuer")
         return u64(x, 36)
 
-    def damm_venue(self, now):
-        sale = decode_sale(self.keys, self.read("launch", LEAN, 744),
-                           self.release.code["market"], self.tick.last)
+    def verify_launch(self):
+        """Authenticate v5 finalization independently of adoption. No work is authorized here."""
+        require(self.release.abi == V5 and "payer" in self.keys
+                and self.keys == self.release.addresses(self.keys["payer"]),
+                "DAMM snapshot differs from release")
+        self.programs()
+        now = self.clock()
+        creator = decode_sale(self.keys, self.read("launch", self.keys["lean"], 744),
+                              self.release.code["market"])
         raw = self.live_data("pool", CP, 1112)
         pool = damm_state.decode_pool(self.keys, raw, now)
-        require(u64(raw, 472) == sale.opened, "DAMM activation differs from Lean finalization")
-        require(pool.fees == sale.fees, "DAMM fees differ from Lean launch")
+        require(raw[648:680] == bytes(creator), "DAMM creator differs from Lean launch authority")
         passive = damm_state.position(self, "passive", "passive", "mint")
-        sale.check_passive(pool, wide(raw, 152), passive)
-        require(passive + pool.permanent < pool.liquidity, "no working DAMM liquidity")
+        require(passive + pool.permanent <= pool.liquidity, "invalid inherited DAMM liquidity")
         x, y = pool.inventory()
         rx = self.asset("rx", "x", "pool_authority")
         ry = self.asset("ry", "y", "pool_authority")
@@ -137,12 +140,9 @@ class Bank:
                             swapFeeNumerator=pool.fee_numerator, collectFeeMode=pool.fees.collect,
                             baseFeeNumerator=pool.fees.base_at(pool.elapsed),
                             dynamicFeeEnabled=bool(pool.fees.dynamic), dynamicFeeNumerator=pool.variable_fee,
-                            launch=str(self.keys["launch"]),
-                            lpKey=str(self.keys["passive"]), passiveLiquidity=passive,
-                            acceptedLamports=sale.accepted, poolQuoteLamports=sale.pool_quote,
-                            leanFeeLamports=sale.accepted // 20,
-                            protocolRoundingLamports=sale.accepted - sale.accepted // 20 - sale.pool_quote)
-        return pool, passive, self.mints()
+                            leanProgram=str(self.keys["lean"]), launch=str(self.keys["launch"]),
+                            lpKey=str(self.keys["passive"]), passiveLiquidity=passive)
+        return now, pool, passive, self.mints()
 
     def damm_working(self, pool, passive):
         work = damm_state.position(self, "work", "position", "lp")
@@ -151,7 +151,8 @@ class Bank:
         wy = self.asset("working-y", "y", "lp")
         require(wx >= self.tick.dust_x and wy >= self.tick.dust_y, "unbacked working dust")
         x, y = pool.inventory(work)
-        self.monitor.update(workingX=x, workingY=y, dustX=self.tick.dust_x, dustY=self.tick.dust_y,
+        self.monitor.update(workingLiquidity=work, workingX=x, workingY=y,
+                            dustX=self.tick.dust_x, dustY=self.tick.dust_y,
                             untrackedX=wx-self.tick.dust_x, untrackedY=wy-self.tick.dust_y)
         return work
 
@@ -270,15 +271,16 @@ class Bank:
         require(action in ("auto", *ABI) or (self.release.abi == V4 and action == "request"),
                 "unsupported keeper action")
         if is_damm:
-            require("payer" in self.keys and self.keys == self.release.addresses(self.keys["payer"]),
-                    "DAMM snapshot differs from release")
-        self.programs()
+            now, pool, passive, supply = self.verify_launch()
+        else:
+            self.programs()
+            now = self.clock()
         self.read("payer", SYSTEM, 0)
-        now = self.clock()
         if is_damm:
             self.live_data("tick", self.release.market, damm.TICK.size)
             self.tick = damm.read_tick(self.keys, self.live_accounts, now)
             self.eligible_at = damm_eligible_at(self.tick.last)
+            work = self.damm_working(pool, passive)
         elif self.release.abi == V4 and action != "observe":
             from . import live
 
@@ -296,19 +298,14 @@ class Bank:
             if action in ("auto", "reprice") and address is not None:
                 self.live_data("request", live.ORAO)
                 self.eligible_at = live.eligible_at(self.keys, self.live_accounts, now)
-        if is_damm:
-            pool, passive, supply = self.damm_venue(now)
-        else:
+        if not is_damm:
             active, supply = self.venue()
         feed, due = self.observation(now)
-        # Journal initialization must verify custody and both ledgers even
-        # before the first publication. Ordinary sampling can start immediately.
+        # Both DAMM positions are checked even during warmup. Activation also
+        # requires both ledgers before the first publication.
         if not activation and (action == "observe" or not feed[1] or now - feed[0] > 90):
             return now, feed, ["observe"] if due else []
-        if is_damm:
-            if action in ("auto", "reprice"):
-                work = self.damm_working(pool, passive)
-        else:
+        if not is_damm:
             depth_x, depth_y, bin_price = self.position(active)
         owner = self.release.market
         book = self.read("book", owner, 65)

@@ -1,5 +1,7 @@
 # reBase router settlement and treasury accounting
 
+> **Superseded release.** This receipt belongs to the [previous program pair](../../config/superseded/dbff8e7/README.md#historical-lean-model-proofs). It does not cover the [replacement build](../../config/build.json).
+
 [Accepted Lean model proof](https://leanclient.app/proofs/bf153d2d63757a933aaa00c32fe82acfce4193d06bfe41bb75c6d1288e50bdca) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/router)
 
 `Solution.target` proves the eight properties in `Bounty.Target` for a natural-number model of the DAMM v2 router using Lean 4.36.0 and Std. This revision covers the current fee in the treasury quote and minimum.

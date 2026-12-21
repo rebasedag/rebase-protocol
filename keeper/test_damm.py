@@ -19,7 +19,7 @@ from .accounts import SYSVAR, Bank
 from .damm_state import (HIGH, LOW, POOL_TAG, POSITION_TAG, Q, START, UNIT, FeeTerms, Pool, buy_amount,
                          decode_pool, economic_supply, executable, observation_due, sale_amount, swap_output)
 from .launch import decode_sale
-from .protocol import (CP, LEAN, LOADER, SYSTEM, TOKEN, TOKEN_2022, V5, Refused,
+from .protocol import (ATA, CP, LEAN, LEAN_BUILDS, LEAN_INSTANT, LOADER, SYSTEM, TOKEN, TOKEN_2022, V5, Refused,
                        Release, Snapshot, damm_pool, digest, pda)
 from .test_keeper import NOW, SLOT, RpcFixture, address
 from .test_live import feed
@@ -56,10 +56,10 @@ def wide(n):
 
 def sale_data(keys, market_hash, used=USED, opened=OPENED, *, claims_x=CLAIMS_X, pool_x=LP_X, claimed=10):
     raw = bytearray(744)
-    bump = Pubkey.find_program_address([b"auth", bytes(keys["launch"])], LEAN)[1]
+    auth, bump = Pubkey.find_program_address([b"auth", bytes(keys["launch"])], keys["lean"])
     raw[:16] = b"LLAUNCH1" + bytes([bump, 0, 3, 2, 6, 9, 0, 0])
     raw[16:48] = bytes(keys["x"])
-    raw[48:80] = bytes(address())
+    raw[48:80] = bytes(pda(ATA, auth, TOKEN, keys["x"]))
     raw[112:176] = bytes(address()) * 2
     pack_into("<6Q", raw, 176, opened-200_000, opened-100_000, opened-1, opened+172_799,
               used // 2, used)
@@ -89,6 +89,8 @@ def pool_data(keys, root=Q, liquidity=INITIAL_L, opening=OPENING, activation=OPE
     raw[424:472] = wide(LOW) + wide(HIGH) + wide(root)
     pack_into("<QB", raw, 472, activation, 1)
     raw[485:487] = b"\1\1"
+    if "launch" in keys:
+        raw[648:680] = bytes(pda(keys["lean"], b"auth", keys["launch"]))
     # Pool counters always use native A/B order. Independent of the keeper decoder.
     a = liquidity * (HIGH - root) // (HIGH * root)
     b = liquidity * (root - LOW) // (1 << 128)
@@ -109,6 +111,33 @@ class DammTests(unittest.TestCase):
             k["observations"]: Account(1, history(NOW-30, UNIT), observer),
             k["pool"]: Account(1, pool_data(k), CP),
         }
+
+    def test_launcher_pins_and_synthetic_instant_handover(self):
+        self.assertEqual({str(k): v for k, v in LEAN_BUILDS.items()}, {
+            "9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs":
+                (68_152, "2e1c6ebdf14be80d924cc9d1a64f765898ba0b77d45dd5bee89496a3b53661ab"),
+            "5QF8ShqABQuYEyA1WESXtKYKVmvAVTD1cBgQtJAUbyDq":
+                (69_032, "7932bffd0748c69e1a39a0348690b999986f8455687b3d9998437777e7720792"),
+        })
+        # Only the build inputs are real. The sale and its NFT are disposable.
+        config = Path(__file__).resolve().parents[1] / "config"
+        build = json.loads((config / "build.json").read_bytes())
+        accounts = json.loads((config / "accounts.json").read_bytes())
+        market_hash = build["elf_sha256"]["market"]
+        ids = build["bindings"]
+        key = Pubkey.from_string
+        keys = damm.addresses(key(ids["ROUTER"]), key(ids["OBSERVER"]), key(ids["X"]),
+                              address(), address(), address(), lean_program=LEAN_INSTANT)
+        self.assertEqual(str(keys["pool"]), ids["POOL"])
+        self.assertEqual(str(keys["mint"]), accounts["authority_and_lp_recipient"])
+        receipt = bytearray(sale_data(keys, market_hash))
+        receipt[600] = 1
+        creator = decode_sale(keys, bytes(receipt), market_hash)
+        self.assertEqual(creator, pda(LEAN_INSTANT, b"auth", keys["launch"]))
+        self.assertEqual(receipt[48:80], bytes(pda(ATA, creator, TOKEN, keys["x"])))
+        receipt[11] = 1
+        with self.assertRaisesRegex(Refused, "finalized"):
+            decode_sale(keys, bytes(receipt), market_hash)
 
     def test_canonical_bindings_and_tick(self):
         k = self.k
@@ -192,7 +221,7 @@ class DammTests(unittest.TestCase):
         self.check_wire("buy", 1, roles + " farm", {0, 3, 4, 5, 6, 7, 10, 14})
 
     def test_reject_mixed_roles_and_mutations(self):
-        for role in ("cp", "pool", "rx", "ry", "workPosition", "workNFTAccount", "mint", "passive",
+        for role in ("cp", "pool", "rx", "ry", "lean", "lean_data", "workPosition", "workNFTAccount", "mint", "passive",
                      "book", "asset", "token", "request", "farm", "pool_authority", "event", "dlmm",
                      "orao", "orao_network", "orao_data", "orao_treasury", "passivePosition", "passiveNFTAccount"):
             with self.subTest(role=role), self.assertRaises(Refused):
@@ -398,7 +427,9 @@ class DammFixture(RpcFixture):
         k = self.k = self.release.addresses(self.bank.keys["payer"])
         self.rows = {name: self.bank.accounts.get(name) for name in k}
         # Dummy executable for the transport fixture. LiteSVM uses the real frozen hash.
-        self.enterContext(patch("keeper.accounts.LEAN_BUILD", (4, digest(b"lean"))))
+        self.enterContext(patch.dict(LEAN_BUILDS, {
+            LEAN: (4, digest(b"lean")), LEAN_INSTANT: (7, digest(b"instant")),
+        }))
         self.put("lean", LOADER, pack("<I", 2) + bytes(k["lean_data"]), executable=True)
         self.put("lean_data", LOADER, pack("<IQB", 3, SLOT-1, 0) + bytes(32) + b"lean")
         self.put("cp", LOADER, pack("<I", 2) + bytes(k["cp_data"]), executable=True)
@@ -468,9 +499,10 @@ class DammRpcTests(DammFixture):
         self.assertEqual(report["launch"], str(self.release.launch))
         self.assertEqual(report["lpKey"], str(self.release.lp_key))
         self.assertEqual(report["passiveLiquidity"], INITIAL_L // 100)
-        self.assertEqual((report["acceptedLamports"], report["poolQuoteLamports"],
-                          report["leanFeeLamports"], report["protocolRoundingLamports"]),
-                         (USED, 2_850_000_000, 150_000_000, 1))
+        self.assertEqual(report["leanProgram"], str(LEAN))
+        self.assertEqual(report["workingLiquidity"], INITIAL_L - INITIAL_L // 100)
+        self.assertFalse({"acceptedLamports", "poolQuoteLamports", "leanFeeLamports",
+                          "protocolRoundingLamports"} & report.keys())
         self.assertNotIn("request", report)
         self.assertNotIn("oraoFeeLamports", report)
         self.assertIn("Confirm observe first", report["signerGuidance"])
@@ -515,7 +547,7 @@ class DammRpcTests(DammFixture):
                     else:
                         baseline[action] = wires
 
-    def test_quote_first_maps_fees_and_rejects_mismatched_opening(self):
+    def test_quote_first_maps_fees_and_rejects_unbacked_vaults(self):
         self.positions(QUOTE_L)
         raw = bytearray(pool_data(self.k, Q//2, QUOTE_L, QUOTE_OPENING, quote_first=True))
         # Native fee A consumes all remaining wSOL backing.
@@ -526,8 +558,7 @@ class DammRpcTests(DammFixture):
         for offset, value, reason in ((392, pack("<Q", fee_y + 1), "unbacked"),
                                       (400, pack("<Q", START), "unbacked"),
                                       (680, pack("<Q", 32_031_234_772), "unbacked"),
-                                      (688, pack("<Q", 8_007_808_689), "unbacked"),
-                                      (152, wide(OPENING), "passive share")):
+                                      (688, pack("<Q", 8_007_808_689), "unbacked")):
             changed = raw[:offset] + value + raw[offset+len(value):]
             self.put("pool", CP, changed)
             with self.subTest(offset=offset), self.assertRaisesRegex(Refused, reason):
@@ -594,100 +625,142 @@ class DammRpcTests(DammFixture):
                     self.assertIn(reason, err)
         self.assertFalse(any(r["method"] == "simulateTransaction" for r in self.requests))
 
-    def test_sale_accepts_positive_allocations_and_caps_claims_at_buyer_amount(self):
-        market = self.release.code["market"]
-        for buyers in (1, CLAIMS_X, 51_280 * UNIT, START - 1):
-            with self.subTest(buyers=buyers):
-                raw = sale_data(self.k, market, claims_x=buyers, pool_x=START-buyers, claimed=buyers)
-                self.assertEqual(decode_sale(self.k, raw, market, LAST).pool_quote, 2_850_000_000)
-                raw = raw[:296] + pack("<Q", buyers + 1) + raw[304:]
-                with self.assertRaisesRegex(Refused, "claims"):
-                    decode_sale(self.k, raw, market, LAST)
+    def test_optional_program_pins_and_permissionless_wire_compatibility(self):
+        cfg = json.loads(self.raw)
+        for bad in (None, 1, "", str(CP), str(address())):
+            with self.subTest(program=bad), patch.object(self, "raw", json.dumps(cfg | {"leanProgram": bad}).encode()):
+                self.assertEqual(self.invoke()[0], 2)
+        self.assertFalse(self.requests)
+        status, out, err = self.invoke("--prepare")
+        self.assertEqual((status, err), (0, ""))
+        baseline = json.loads(out)["candidates"]
+        self.assertEqual(self.release.lean_program, LEAN)
+        for program, elf in ((LEAN, b"lean"), (LEAN_INSTANT, b"instant")):
+            self.raw = json.dumps(cfg | {"leanProgram": str(program)}).encode()
+            with patch.object(Path, "read_bytes", return_value=self.raw):
+                release = Release.load(Path("unused"), digest(self.raw))
+            self.assertEqual(release.lean_program, program)
+            k = release.addresses(self.k["payer"])
+            self.assertEqual(k["lean"], program)
+            self.assertEqual(k["lean_data"], pda(LOADER, program))
+            self.assertEqual(k, damm.addresses(release.market, release.observer, release.x,
+                                               k["payer"], release.launch, release.lp_key,
+                                               lean_program=program))
+            self.put("lean", LOADER, pack("<I", 2) + bytes(k["lean_data"]), executable=True)
+            self.put("lean_data", LOADER, pack("<IQB32x", 3, SLOT-1, 0) + elf + bytes(127))
+            raw = bytearray(sale_data(k, release.code["market"]))
+            raw[600] = int(program == LEAN_INSTANT)
+            self.put("launch", program, raw)
+            self.put("pool", CP, pool_data(k, 2*Q))
+            self.load()
+            status, out, err = self.invoke("--prepare")
+            self.assertEqual((status, err), (0, ""))
+            report = json.loads(out)
+            self.assertEqual(report["leanProgram"], str(program))
+            self.assertEqual(report["candidates"], baseline)
+            batch = next(r for r in reversed(self.requests) if r["method"] == "getMultipleAccounts")
+            self.assertEqual(batch["params"][0], list(map(str, k.values())))
+            self.assertEqual(Bank(release, k, SLOT, self.rows).snapshot(activation=True)[2],
+                             ["observe", "buy", "reprice"])
 
-    def test_reject_empty_allocations_and_wrong_totals_even_when_entries_match(self):
-        market = self.release.code["market"]
-        for buyers, pool in ((0, START), (START, 0), (CLAIMS_X, LP_X-1), (CLAIMS_X, LP_X+1)):
-            raw = sale_data(self.k, market, claims_x=buyers, pool_x=pool, claimed=0)
-            with self.subTest(buyers=buyers, pool=pool), self.assertRaisesRegex(Refused, "wrong Lean split"):
-                decode_sale(self.k, raw, market, LAST)
+            other = LEAN if program == LEAN_INSTANT else LEAN_INSTANT
+            with patch.dict(self.rows["launch"], owner=str(other)), self.assertRaisesRegex(Refused, "launch owner"):
+                Bank(release, k, SLOT, self.rows).snapshot()
+            for code in (elf[:-1], elf + b"\0\1", b"lean" if program == LEAN_INSTANT else b"instant"):
+                self.put("lean_data", LOADER, pack("<IQB32x", 3, SLOT-1, 0) + code)
+                with self.subTest(code=code), self.assertRaisesRegex(Refused, "lean code changed"):
+                    Bank(release, k, SLOT, self.rows).snapshot()
 
-    def test_non_round_sale_checks_passive_share_and_pool_specific_dust(self):
-        # At sqrt price 1/4 this liquidity deposits 45,600.000040 X and 2.85 SOL.
-        initial = 210_292_882_636_143_078_134_406_856_318
-        self.positions(initial)
-        self.put("pool", CP, pool_data(self.k, 2*Q, initial, Q//4))
-        # The dust limit uses the allocation including the undeposited units.
-        for dust in (0, 456_004, 456_005):
-            pool = 45_600_000_040 + dust
-            raw = sale_data(self.k, self.release.code["market"], claims_x=START-pool,
-                            pool_x=pool, claimed=START-pool)
+    def test_original_launch_creator_and_finalized_state_required(self):
+        k = self.k
+        raw = bytearray(base64.b64decode(self.rows["launch"]["data"][0]))
+        for state in (0, 1, 3, 255):
+            raw[11] = state
             self.put("launch", LEAN, raw)
-            bank = Bank(self.release, self.k, SLOT, self.rows)
-            with self.subTest(dust=dust):
-                if dust <= 456_004:
-                    self.assertIn("observe", bank.snapshot("observe")[2])
-                else:
-                    with self.assertRaisesRegex(Refused, "passive share"):
-                        bank.snapshot("observe")
+            with self.subTest(state=state), self.assertRaisesRegex(Refused, "finalized"):
+                Bank(self.release, k, SLOT, self.rows).snapshot("observe")
+        # Even a matching finalized record with the correct bump for another sale
+        # cannot be substituted for the actual creator of this pool.
+        other = replace(self.release, launch=address())
+        changed = other.addresses(k["payer"])
+        self.put("launch", LEAN, sale_data(changed, other.code["market"]))
+        with self.assertRaisesRegex(Refused, "creator"):
+            Bank(other, changed, SLOT, self.rows).snapshot(activation=True)
+        self.put("launch", LEAN, sale_data(k, self.release.code["market"]))
+        self.put("pool", CP, pool_data(dict(k, lean=LEAN_INSTANT), 2*Q))
+        with self.assertRaisesRegex(Refused, "creator"):
+            Bank(self.release, k, SLOT, self.rows).snapshot("observe")
 
-    def test_reject_invalid_finalization_or_economics(self):
-        launch = self.rows["launch"]
-        original = base64.b64decode(launch["data"][0])
-        for offset, field, reason in (
-                (11, b"\1", "finalized"), (11, b"\3", "finalized"),
-                (176, pack("<Q", OPENED-100_001), "times"), (280, pack("<Q", LAST+1), "times"),
-                (208, pack("<Q", 0), "raise"), (208, pack("<Q", USED+1), "raise"),
-                (216, pack("<Q", USED-1), "raise"), (256, pack("<Q", USED-1), "raise"),
-                (272, pack("<Q", USED-1), "raise"), (288, pack("<Q", 125), "claims"),
-                (296, pack("<Q", CLAIMS_X + 1), "claims"), (304, pack("<Q", 1), "claims"),
-                (240, pack("<Q", 1), "split"), (360, pack("<Q", LP_X-1), "split"),
-                (400, pack("<B7xQ", 3, 1), "split"), (400, pack("<B7xQ", 4, 1), "split"),
-                (352, b"\x05", "allocation"), (408, pack("<Q", 1), "allocation"),
-                (448, pack("<Q", 9499), "split"), (464, b"\0", "authority"),
-                (600, b"\1", "raise"), (601, b"\0", "unlocked")):
-            raw = original[:offset] + field + original[offset+len(field):]
-            with self.subTest(offset=offset, field=field), patch.dict(
-                    launch, data=[base64.b64encode(raw).decode(), "base64"]):
-                with self.assertRaisesRegex(Refused, reason):
-                    Bank(self.release, self.k, SLOT, self.rows).snapshot("observe")
+    def test_opaque_sale_policy_cannot_change_eligibility_reports_or_wires(self):
+        status, out, err = self.invoke("--prepare")
+        self.assertEqual((status, err), (0, ""))
+        original = base64.b64decode(self.rows["launch"]["data"][0])
+        for fill in (0, 1, 255):
+            raw = bytearray(original)
+            # Notice, caps, amounts, all times, claims, table, wallet limits,
+            # pool shares, fill mode, and the launcher's packed fee copy.
+            for start, end in ((176, 320), (352, 464), (600, 601), (602, 644)):
+                raw[start:end] = bytes([fill]) * (end-start)
+            self.put("launch", LEAN, raw)
+            self.load()
+            with self.subTest(fill=fill):
+                self.assertEqual(self.invoke("--prepare"), (0, out, ""))
+                self.assertEqual(Bank(self.release, self.k, SLOT, self.rows).snapshot(activation=True)[2],
+                                 ["observe", "buy", "reprice"])
 
-    def test_passive_share_bounds_at_token_dust_limit(self):
-        # The last two vectors keep the full 2.85 SOL deposit while varying X by one base unit.
-        dust_root = 3_282_638_581_483_310_748
-        for opening, kept, deposited_x in (
-                (OPENING, INITIAL_L // 100 + 1, LP_X + 1),
-                (dust_root, 2_954_345_179_710_155_192_019_429_392, LP_X - 900_000),
-                (dust_root, 2_954_345_179_677_328_806_203_236_172, LP_X - 900_001)):
-            for possible in (100 * kept, 100 * kept + 99):
-                denom = HIGH * opening
-                self.assertEqual((possible * (HIGH - opening) + denom - 1) // denom, deposited_x)
-                self.assertEqual((possible * (opening - LOW) + (1 << 128) - 1) >> 128, 2_850_000_000)
-            self.positions(100 * kept)
-            self.put("pool", CP, pool_data(self.k, 2*Q, 100 * kept, opening))
-            bank = Bank(self.release, self.k, SLOT, self.rows)
-            if deposited_x == LP_X - 900_000:
-                self.assertIn("reprice", bank.snapshot()[2])
-            else:
-                with self.assertRaisesRegex(Refused, "passive share"):
-                    bank.snapshot()
+    def test_actual_positions_with_external_liquidity_and_independent_opening(self):
+        # Working and passive liquidity have no required ratio to each other,
+        # to the current total, or to reconstructed genesis deposits.
+        for role, liquidity in (("passivePosition", INITIAL_L // 5), ("workPosition", INITIAL_L // 3)):
+            raw = bytearray(base64.b64decode(self.rows[role]["data"][0]))
+            raw[152:168] = wide(liquidity)
+            self.put(role, CP, raw)
+        pool = bytearray(pool_data(self.k, 2*Q, opening=Q, activation=NOW-500))
+        pool[552:568] = wide(INITIAL_L // 10)
+        self.put("pool", CP, pool)
+        bank = Bank(self.release, self.k, SLOT, self.rows)
+        self.assertIn("reprice", bank.snapshot()[2])
+        self.assertEqual(bank.monitor["passiveLiquidity"], INITIAL_L // 5)
+        self.assertEqual(bank.monitor["workingLiquidity"], INITIAL_L // 3)
+        pool[552:568] = wide(INITIAL_L // 2)
+        self.put("pool", CP, pool)
+        with self.assertRaisesRegex(Refused, "liquidity"):
+            Bank(self.release, self.k, SLOT, self.rows).snapshot("observe")
 
-    def test_passive_share_bounds_at_venue_rounding_limit(self):
-        position = self.rows["passivePosition"]
-        original = base64.b64decode(position["data"][0])
-        for remainder in (0, 16, 17):
-            liquidity = INITIAL_L - (remainder << 128) // (OPENING - LOW)
-            kept = liquidity // 100
-            for possible in (100 * kept, 100 * kept + 99):
-                deposited_y = (possible * (OPENING - LOW) + (1 << 128) - 1) >> 128
-                self.assertEqual(deposited_y, 2_850_000_000 - remainder)
-            changed = original[:152] + wide(kept) + original[168:]
-            with patch.dict(position, data=[base64.b64encode(changed).decode(), "base64"]):
-                bank = Bank(self.release, self.k, SLOT, self.rows)
-                if remainder <= 16:
-                    self.assertIn("reprice", bank.snapshot()[2])
-                else:
-                    with self.assertRaisesRegex(Refused, "passive share"):
-                        bank.snapshot()
+    def test_finalization_can_be_verified_before_adoption_without_authorizing_work(self):
+        for role in ("tick", "workPosition", "workNFTAccount", "position", "farm", "book"):
+            self.rows[role] = None
+        raw = bytearray(base64.b64decode(self.rows["passivePosition"]["data"][0]))
+        raw[152:168] = wide(INITIAL_L)
+        self.put("passivePosition", CP, raw)
+        bank = Bank(self.release, self.k, SLOT, self.rows)
+        now, pool, passive, supply = bank.verify_launch()
+        self.assertEqual((now, pool.liquidity, passive, supply), (NOW, INITIAL_L, INITIAL_L, START))
+        self.assertNotIn("workingLiquidity", bank.monitor)
+        for options in ({}, {"activation": True}):
+            with self.assertRaisesRegex(Refused, "missing tick"):
+                bank.snapshot(**options)
+        raw[152:168] = wide(INITIAL_L + 1)
+        self.put("passivePosition", CP, raw)
+        with self.assertRaisesRegex(Refused, "liquidity"):
+            bank.verify_launch()
+
+    def test_both_positions_required_even_before_first_publication(self):
+        self.put("price", self.k["observer"], bytes(520))
+        self.put("observations", self.k["observer"], b"DAMMOBS1" +
+                 pack("<QQQB", NOW-60, UNIT, NOW-60, 0) + bytes(270))
+        for action in ("auto", "observe", "buy", "sale", "reprice"):
+            for role in ("workPosition", "passivePosition"):
+                raw = bytearray(base64.b64decode(self.rows[role]["data"][0]))
+                raw[152:168] = bytes(16)
+                with self.subTest(action=action, role=role), patch.dict(
+                        self.rows[role], data=[base64.b64encode(raw).decode(), "base64"]):
+                    with self.assertRaisesRegex(Refused, "position"):
+                        Bank(self.release, self.k, SLOT, self.rows).snapshot(action)
+            for role in ("workNFTAccount", "position", "passiveNFTAccount", "passive"):
+                with self.subTest(action=action, role=role), patch.dict(self.rows, {role: None}):
+                    with self.assertRaisesRegex(Refused, "missing " + role):
+                        Bank(self.release, self.k, SLOT, self.rows).snapshot(action)
 
     def test_watch_rechecks_clock_and_observation_on_each_wake(self):
         # The same tick is early, then exactly due, then replaced by a newer tick.
@@ -732,8 +805,6 @@ class DammRpcTests(DammFixture):
         self.assertEqual(json.loads(out)["candidates"][0]["action"], "observe")
 
     def test_auto_observes_during_warmup_and_after_gap(self):
-        # Warmup checks the inherited NFT even though it can omit the working position.
-        self.rows["workPosition"] = None
         for publication in (bytes(520), feed((NOW-200, UNIT, UNIT, UNIT, UNIT))):
             self.put("price", self.k["observer"], publication)
             self.put("observations", self.k["observer"], b"DAMMOBS1" +
@@ -756,12 +827,12 @@ class DammRpcTests(DammFixture):
         mutations = {
             "cp_data": (13, 45), "tick": (0, 17, 21, 29), "workPosition": (0, 8, 40, 168, 184, 392),
             "lean": (4,), "lean_data": (12, 45),
-            "launch": (0, 9, 10, 12, 13, 14, 16, 80, 200, 224, 232, 240, 320, 360, 376, 456,
-                       465, 466, 467, 472, 504, 536, 568, 602, 603, 604, 606, 614, 622, 630, 640, 644, 676, 712),
-            "passivePosition": (0, 8, 40, 153, 163, 168, 184, 392), "workNFTAccount": (0, 32, 64, 72, 108, 129),
+            "launch": (0, 8, 9, 10, 11, 12, 13, 14, 16, 48, 80, 320, 464, 465, 466, 467, 468,
+                       472, 504, 536, 568, 599, 601, 644, 676, 712),
+            "passivePosition": (0, 8, 40, 168, 184, 392), "workNFTAccount": (0, 32, 64, 72, 108, 129),
             "passiveNFTAccount": (0, 32, 64, 72, 108, 109, 121, 129, 165, 166, 168),
             "position": (4, 36, 50, 165), "passive": (36, 166, 202, 234, 238, 270, 306),
-            "pool": (0, 8, 16, 54, 56, 152, 168, 200, 232, 264, 424, 440, 464, 472, 480, 481, 484, 696),
+            "pool": (0, 15, 16, 54, 56, 168, 200, 232, 264, 424, 440, 464, 479, 480, 481, 484, 648, 696),
             "observations": (0, 8, 32, 41), "price": (32, 512), "ry": (32, 69, 109), "x": (4, 44),
             "farm": (0, 53), "book": (0, 14), "working-x": (32,), "proceeds": (72,),
         }

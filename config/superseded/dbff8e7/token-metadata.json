@@ -1,0 +1,11 @@
+{
+  "name": "reBase",
+  "symbol": "reBase",
+  "description": "Elastic supply and SOL farming on Solana.",
+  "image": "https://gold-persistent-loon-459.mypinata.cloud/ipfs/bafkreiapsg2oql5icy2dauemrh6dgcqigoab5d3qfs4hs2dh3mvwqbbi7u",
+  "external_url": "https://rebase.ag",
+  "extensions": {
+    "website": "https://rebase.ag",
+    "twitter": "https://x.com/reBasedefi"
+  }
+}

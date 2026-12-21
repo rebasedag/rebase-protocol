@@ -1,7 +1,7 @@
-# Lean Split SOL fixture
+# Lean SOL launch fixtures
 
 [lean_sale.py](lean_sale.py) provides the LiteSVM fixture and seven standalone tests.
-This file records the inputs and results. The tests use disposable keys and make
+[replacement_launch.py](replacement_launch.py) also exercises Instant. The tests use disposable keys and make
 no network calls. The fixture expects local binaries in the TEMP directory.
 
 ## Lab integration
@@ -33,7 +33,7 @@ received = lean_sale.addresses(vm, sale)
   `sqrt_price` is DAMM's native Q64.64 square root of B/A.
 - `accepted` is in lamports and defaults to 51,280,000,000. The helper uses
   temporary soft and hard caps of half and twice the input, no wallet limit,
-  one day of notice and a one-day sale. Production caps remain undecided.
+  one day of notice and a one-day sale. These values apply only to the fixture.
   It changes only the Clock timestamp, ending at 1,800,000,000.
 
 The VM supplies the empty classic mint at X, wrapped SOL mint, disposable SOL
@@ -55,10 +55,13 @@ identifies program `9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs`.
 The [interface](https://github.com/Lean-Client/lean-launch/blob/main/web/INTERFACE.md)
 defines the instruction accounts. The [manifest](https://github.com/Lean-Client/lean-launch/blob/ceab4d03d48d27b50e239faac96bb4fb71572347/build/SPLIT-SHA256SUMS)
 pins the [published Lean executable](https://raw.githubusercontent.com/Lean-Client/lean-launch/ceab4d03d48d27b50e239faac96bb4fb71572347/build/lean_launch_split_damm.so).
-Cache the binaries in TEMP. The test checks both hashes, including programs
-already loaded by the caller.
+The [Lean release registry](https://github.com/Lean-Client/lean-launch/blob/main/scripts/fair-launch-releases.json)
+lists Split and Instant. Check their IDs against [the public map](../../../config/accounts.json).
+Cache the external fixtures in `TEMP`. For Instant, `REBASE_INSTANT_ELF` may point to an
+absolute path instead. The tests check hashes even for programs already installed in the VM.
 
 | TEMP file | SHA-256 |
 |---|---|
 | `lean_sale_split_damm.so` | `2e1c6ebdf14be80d924cc9d1a64f765898ba0b77d45dd5bee89496a3b53661ab` |
+| `lean_sale_instant_damm.so` | `7932bffd0748c69e1a39a0348690b999986f8455687b3d9998437777e7720792` |
 | `rebase-dammv2-1214.so` | `967ff9fb161eec2e62f66d2c899100739fb747c445f697b8625c86b31b9a2022` |

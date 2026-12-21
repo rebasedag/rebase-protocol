@@ -1,10 +1,10 @@
 # DAMM v2 router
 
-The v5 router links the [farm](../farm/README.md), controls the working position and accounts for treasury inventory. Tag 6 prepares custody without issuing tokens. Tag 3 adopts the finalized launch position and sets the first settlement timestamp. The [launch record](../../docs/protocol.md#launch-and-handover) must allocate exactly 100,000 reBase between contributors and the pool, with a positive amount for each.
+The v5 router links the [farm](../farm/README.md), controls the working position and accounts for treasury inventory. Tag 6 prepares custody without issuing tokens. Tag 3 adopts the finalized launch position and sets the first settlement timestamp. The [handover](../../docs/protocol.md#launch-and-handover) checks the live mint authority, pool, vaults, original NFT and unlocked liquidity. Tags 3 and 7 both use [`original_nft`](src/damm.rs#L384) to tie the finalized receipt to the pool creator. Neither instruction enforces a sale allocation, fill policy or SOL split.
 
 ## Collect trading fees
 
-[Instruction 7](src/lp_fees.rs) collects both protocol-held positions' accrued trading fees into the reBase and wrapped SOL token accounts of `Ei5R9iiaRryKPpGzXt4ZJUjZq6Bc6WfyPEG64nya4KLZ`. Anyone can request collection after adoption. This wallet has no LP authority. The 5% farm integration fee still goes to J4Y. The treasury's 10% issuance share and Lean's raise fee are separate.
+[Instruction 7](src/lp_fees.rs) collects both protocol-held positions' accrued trading fees into the reBase and wrapped SOL token accounts of `Ei5R9iiaRryKPpGzXt4ZJUjZq6Bc6WfyPEG64nya4KLZ`. Anyone can request collection after adoption. This wallet has no LP authority. The optional farm deposit fee goes to the [configured fee wallet](../../config/mainnet.json). The treasury's 10% issuance share and Lean's raise fee are separate.
 
 Use [claim_instructions](../lp_fees.py) with the actual finalized sale bindings. The caller funds missing associated token accounts and signs as fee payer. Run collection separately from rebasing. The router validates both LP receipts, destination addresses and account owners, and checks the vault deltas, price and liquidity after collection. No swap or unwrap is performed. In SOL-only mode, the LP receives wrapped SOL from both swap directions. With output fees, either asset can accrue.
 
@@ -46,4 +46,4 @@ A successful smaller buy consumes the turn and charges only the measured spend. 
 
 ## Verification
 
-Use the [offline builder](../release/build_sbf.py) with the [published inputs](../../docs/testing.md#reproduce-the-mainnet-binaries). Recipe `rebase-v5-sbf-3` zero-fills any unused space in the router’s 219,256-byte payload before hashing. Compare both complete payloads and `build.json` across independent builds. Repeat the VM tests in both token orders on the exact bytes under review. See the [deployment record](../../config/deployment.json) for the latest recorded status.
+Use the [offline builder](../release/build_sbf.py) with the [published inputs](../../docs/testing.md#reproduce-the-mainnet-binaries). Recipe `rebase-v5-sbf-3` includes zero padding in the 231,864-byte router and 94,608-byte observer payloads. Compare both payloads and `build.json` across independent builds. The [finalization record](../../config/deployment.json) confirms both upgrade authorities were removed without changing the payloads.

@@ -25,15 +25,20 @@ Settlement is permissionless after 120 seconds. Each call accounts for up to 300
 
 ## Launch and handover
 
-The [router](../programs/treasury/src/damm.rs) reads the contributor and pool allocations from the finalized Lean sale record. Each must be positive and together they must equal **100,000 reBase** exactly (100,000,000,000 base units at six decimals). Team and protocol token allocations are zero. The sale fixes the amounts. Later trades and rebases can change pool inventory.
+The [public bindings](../config/README.md) select one router, observer, mint and DAMM v2 pool. The [keeper](../keeper/README.md#lean-launch-and-custody) and [handover helper](../programs/handover.py) support the following Lean SOL launchers. A launcher ID identifies software. Only a separately verified sale account identifies a launch.
 
-Verify the finalized router and observer against the [build outputs](testing.md#expected-build-outputs) before using these fee modes. The [current deployment record](../config/deployment.json) identifies an earlier build. The original router accepts only its original allocation. The [handover validator](../programs/handover.py) preserves that restriction for the original hash.
+| Launcher | Opening | Fill policy |
+| --- | --- | --- |
+| Split | Scheduled with notice | Pro rata or first come until the cap |
+| Instant | Immediate or scheduled | Pro rata or first come until the cap |
 
-The sale distributes tokens pro rata. Accepted SOL is the smaller of the amount raised and the hard cap, and must reach the positive soft cap. The pool receives 95% and the launch fee takes 5%, each rounded down to whole lamports. The [keeper](../keeper/README.md#lean-launch-and-custody) checks the sale terms, claims and custody.
+Lean controls timing, caps, allocation, contributions, refunds, claims and distribution of proceeds. In an immediate Instant announcement, a zero start means the sale opens at execution and the second time field is a duration. The [offline review](../programs/handover.py) checks the final SPL mint authority transfer and adjacent announcement against the router, mint, payload hash and destinations. It reports differences from optional expected terms for review. It cannot authenticate an export or approve earlier instructions.
 
-**Opening price.** For `S` accepted SOL, `C` contributor tokens and `P` pool tokens, the average contribution price is `S / C` SOL per token. The opening pool price is approximately `0.95 × S / P`, before rounding and trades. The ratio between the two prices depends on the sale allocation.
+**Original position.** After validating the venue, [`original_nft`](../programs/treasury/src/damm.rs#L384) derives a PDA from `[b"auth", sale.key]` under the sale account’s owner. It must equal the pool creator at bytes `648..680`. The non-executable, 744-byte `LLAUNCH1` record must be finalized (byte 11 equals 2) and name the bound mint and pool. Bytes `712..744` identify the original position NFT. Both [adoption](../programs/treasury/src/damm.rs#L403) and [fee collection](../programs/treasury/src/lp_fees.rs) check that mint against the DAMM position and the issuer’s Token-2022 associated account.
 
-The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked. Lean sets the trading fee, optional launch schedule, dynamic fee and fee currency. The router uses the live pool values for each swap.
+The router pins no launcher ID or sale economics. It does not require a particular fill mode, token split, SOL share or match between the announcement’s fee settings and live fees. The keeper additionally pins the launcher executable and checks the recorded router digest and handover destinations. The former router’s pro rata, two-allocation and 95% pool-share checks do not apply here.
+
+**Activation.** Tag 6 prepares empty custody. Tag 3 requires mint authority and the unlocked original NFT at the router’s `mint` PDA. Physical supply must be between 1 and 100,000,000,000 base units inclusive (at most 100,000 reBase), allowing prior holder burns. The router retains `floor(inherited liquidity / 100)` in the original position and redeposits the supported remainder into a working position held by its `lp` PDA. It records rounding dust, activates the farm once and starts the settlement clock. The handover itself issues no tokens.
 
 ### Trading fees
 

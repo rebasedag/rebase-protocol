@@ -374,60 +374,24 @@ fn change(
     )
 }
 
-// Lean Split DAMM on mainnet. A finalized record binds the pool, the NFT
-// delivered at settlement and this program's PDA. A different NFT in the
-// same pool cannot be substituted by a caller.
-const LAUNCH: Key = Key::from_str_const("9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs");
 const ATA: Key = Key::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 
-// Validate the original sale record, never the reserves after trading.
-fn valid_allocations(contributors: u64, pool: u64) -> bool {
-    contributors > 0 && pool > 0 && contributors.checked_add(pool) == Some(START)
-}
-
+// A wallet can send an unrelated position to the issuer. Identify the original
+// NFT by authenticating its receipt against the validated DAMM pool creator.
+// Both Instant and Split create the pool with their [auth, sale] PDA. The
+// creator binds the receipt address and owner without pinning a launch ID.
 #[inline(never)]
-fn sale_nft(pid: &Key, sale: &AccountInfo, issuer: &Key) -> Result<Key, E> {
-    require(
-        *sale.owner == LAUNCH && !sale.executable && sale.data_len() == 744,
-        INVALID,
-    )?;
+fn original_nft(sale: &AccountInfo, pair: &AccountInfo) -> Result<Key, E> {
+    require(!sale.executable && sale.data_len() == 744, INVALID)?;
     let d = sale.try_borrow_data()?;
-    // The finalized record is already borrowed and length-checked. Decode
-    // the fields from that same record without borrowing it for every read.
-    let record: &[u8; 744] = (&d[..]).try_into().map_err(|_| INVALID)?;
-    macro_rules! amount {
-        ($offset:literal) => {
-            u64::from_le_bytes(
-                record[$offset..$offset + 8]
-                    .try_into()
-                    .map_err(|_| INVALID)?,
-            )
-        };
-    }
-    let accepted = amount!(272);
-    let (_, bump) = Key::find_program_address(&[b"mint"], pid);
+    let (creator, _) = Key::find_program_address(&[b"auth", sale.key.as_ref()], sale.owner);
+    let pool = pair.try_borrow_data()?;
     require(
-        &d[..8] == b"LLAUNCH1"
-            && d[9..16] == [0, 3, 2, 6, 9, 0, 0]
+        pool.get(648..680) == Some(creator.as_ref())
+            && &d[..8] == b"LLAUNCH1"
+            && d[11] == 2 // finalized
             && &d[16..48] == X.as_ref()
-            && d[80..112] == [0; 32]
-            && &d[320..352] == PAIR.as_ref()
-            && valid_allocations(amount!(224), amount!(232))
-            && amount!(240) == 0
-            && amount!(456) == 0
-            && amount!(448) == 9500
-            && accepted > 0
-            && accepted == amount!(256).min(amount!(216))
-            && accepted >= amount!(208)
-            && d[464..468] == [1, 0, 4, bump]
-            && &d[472..504] == pid.as_ref()
-            && &d[536..568] == issuer.as_ref()
-            && &d[568..572] == b"mint"
-            && d[600..602] == [0, 1]
-            && d[602] <= 1
-            && d[603] <= 1
-            && &d[644..676] == issuer.as_ref()
-            && d[676..712] == [0; 36],
+            && &d[320..352] == PAIR.as_ref(),
         INVALID,
     )?;
     Ok(Key::new_from_array(
@@ -442,24 +406,6 @@ fn adopt(pid: &Key, a: &[AccountInfo], lpseed: &[&[u8]], now: u64) -> ProgramRes
     else {
         return Err(E::NotEnoughAccountKeys);
     };
-    let original = sale_nft(pid, sale, issuer.key)?;
-    // Lean serializes fees consecutively. DAMM stores them in an aligned
-    // structure with separate mutable accumulator and reference fields.
-    {
-        let terms = sale.try_borrow_data()?;
-        let pool = pair.try_borrow_data()?;
-        require(
-            pool.len() == 1112
-                && terms[602] == pool[484]
-                && terms[603] == pool[56]
-                && terms[604..606] == pool[22..24]
-                && terms[606..614] == pool[8..16]
-                && terms[614..630] == pool[24..40]
-                && terms[630..636] == pool[74..80]
-                && terms[636..644] == pool[64..72],
-            INVALID,
-        )?;
-    }
     let (w, bw) = Key::find_program_address(&[b"position"], pid);
     let (_, bi) = Key::find_program_address(&[b"mint"], pid);
     let physical = read(x, 36)?;
@@ -489,6 +435,7 @@ fn adopt(pid: &Key, a: &[AccountInfo], lpseed: &[&[u8]], now: u64) -> ProgramRes
     let before = validate_venue(
         pair, rx, ry, authority, event, x, y, token, program, issuer.key,
     )?;
+    let original = original_nft(sale, pair)?;
     require(
         *passive.key == Key::find_program_address(&[b"position", original.as_ref()], &CP).0
             && *receipt.key
@@ -788,18 +735,6 @@ pub fn tick(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn launch_split_conserves_every_base_unit() {
-        for buyers in [1, 10_000_000_000, 51_280_000_000, 52_630_000_001, START - 1] {
-            assert!(valid_allocations(buyers, START - buyers));
-            assert!(!valid_allocations(buyers, START - buyers - 1));
-            assert!(!valid_allocations(buyers, START - buyers + 1));
-        }
-        assert!(!valid_allocations(0, START));
-        assert!(!valid_allocations(START, 0));
-        assert!(!valid_allocations(u64::MAX, START + 1));
-    }
-
     #[test]
     fn sale_uses_pending_and_only_reduces_for_liquidity_or_price() {
         let q = 1u128 << 64;
