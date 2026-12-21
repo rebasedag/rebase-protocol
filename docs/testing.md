@@ -38,9 +38,9 @@ TOOLS="$HOME/.cache/solana/v1.57/platform-tools"
 
 build_sbf() {
   cargo +1.95.0-sbpf-solana-v1.57 build --locked --release \
-    --manifest-path "programs/$1/Cargo.toml" --target sbpf-solana-solana --features "$2" &&
+    --manifest-path "programs/$1/Cargo.toml" --target sbpfv3-solana-solana --features "$2" &&
   "$TOOLS/llvm/bin/llvm-objcopy" --strip-all \
-    "$CARGO_TARGET_DIR/sbpf-solana-solana/release/${1}_lab.so" "$TEMP/$3"
+    "$CARGO_TARGET_DIR/sbpfv3-solana-solana/release/${1}_lab.so" "$TEMP/$3"
 }
 
 build_sbf treasury local-fixture,damm-v2 rebase-damm-v2.so
@@ -84,17 +84,19 @@ Run the [offline builder](../programs/release/build_sbf.py) from the repository 
 
 ```sh
 python -B -m unittest keeper.test_mainnet &&
-python3 -I -B programs/release/build_sbf.py review-v5-r1 --published
+python3 -I -B programs/release/build_sbf.py review-v5-r2 --published
 ```
 
-Choose a fresh run name each time. Recipe `rebase-v5-sbf-1` remaps source and Cargo paths to `/src/rebase` and `/cargo`. Its temporary compiler wrapper fixes only the Rust metadata for `farm_lab`, `treasury_lab` and `observation_lab`. Two clean builds must match after stripping. Compare `market.so`, `observer.so` and `build.json` under `programs/release/.local/review-v5-r1/` across checkouts. The record includes the seven bindings, tool and source pins, recipe and both ELF hashes.
+Choose a fresh run name each time. Recipe `rebase-v5-sbf-2` targets `sbpfv3-solana-solana` and checks the executable version after stripping. Mainnet rejects legacy deployment targets under [SIMD-0500](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0500-disable-deployment-of-sbpf-v0-v1-v2.md).
+
+The builder remaps source and Cargo paths to `/src/rebase` and `/cargo`. Its temporary compiler wrapper fixes only the Rust metadata for `farm_lab`, `treasury_lab` and `observation_lab`. Two clean builds must match after stripping. Compare `market.so`, `observer.so` and `build.json` under `programs/release/.local/review-v5-r2/` across checkouts. The record includes the seven bindings, tool and source pins, recipe and both ELF hashes.
 
 ## Test with the published addresses
 
 Test the output of the pinned builder directly. Use the same Bash session and venue binaries as above. If you chose a different run name, change only the first line.
 
 ```sh
-run=programs/release/.local/review-v5-r1
+run=programs/release/.local/review-v5-r2
 set -e
 cp "$run/market.so" "$TEMP/rebase-bound-treasury.so"
 cp "$run/observer.so" "$TEMP/rebase-bound-observation.so"
@@ -112,8 +114,8 @@ The pinned recipe produced the same bytes in two checkouts, with two clean build
 
 | File | SHA-256 |
 | --- | --- |
-| `market.so` | `b4effca5da163abfeb4901602cb20e9c571605159aa0cef75c265184dcb6fc6c` |
-| `observer.so` | `ec3b65fbd0261512fc0bf5e85ac247c469233a8bf661eb54df9f5f44db96b707` |
-| `build.json` | `6cf7af90ec50162386ecd861974704320e2653b6f87dccc55bdf08c2713c8cef` |
+| `market.so` | `762011b1e24c8201e254e72826afc2f74a74e590fa9af6e76f5d18f4657daa7c` |
+| `observer.so` | `28ba4f391a6f42c8a793bbcd30a0e32a8c112b8343167d80cc523e189d842e62` |
+| `build.json` | `ef7a7cd6a1d38253792339d3f6d79127f249f9ab6d722da610601b1deb8df2e1` |
 
-All six VM suites passed in both token orders for the fixture, rehearsal and address-bound binaries. The price test kept publishing after a rapid reversal. In the 3 SOL buyback test, the full 0.025 SOL installment failed the minimum output check. The smaller 0.02012516 SOL trade burned 340.597098 reBase.
+All six VM suites passed in both token orders for the address-bound v3 binaries. The price test kept publishing after a rapid reversal. In the 3 SOL buyback test, the full 0.025 SOL installment failed the minimum output check. The smaller 0.02012516 SOL trade burned 340.597098 reBase.

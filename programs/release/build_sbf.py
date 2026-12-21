@@ -13,7 +13,7 @@ import tomllib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-TARGET = "sbpf-solana-solana"
+TARGET = "sbpfv3-solana-solana"
 TOOLCHAIN = "1.95.0-sbpf-solana-v1.57"
 TOOLS = {
     "rust/bin/cargo": "c13a2c6dc68b95a0fd494d65a299264e4ad027544759a7291f6ccfcda4264603",
@@ -60,7 +60,7 @@ os.execvp(args[0], args)
 
 def recipe():
     return {
-        "recipe": "rebase-v5-sbf-1", "target": TARGET, "features": ["mainnet"],
+        "recipe": "rebase-v5-sbf-2", "target": TARGET, "features": ["mainnet"],
         "locked": True, "offline": True, "clean_passes": 2, "toolchain": TOOLCHAIN,
         "tools_sha256": TOOLS, "rustc_metadata": RUSTC_METADATA,
         "rustc_wrapper_sha256": hashlib.sha256(WRAPPER).hexdigest(),
@@ -215,6 +215,8 @@ def build(out, values, *, published=False):
                                 target / TARGET / "release" / f"{crate}_lab.so", result],
                                cwd=ROOT, env=env, check=True)
                 payload = result.read_bytes()
+                if payload[:4] != b"\x7fELF" or int.from_bytes(payload[48:52], "little") != 3:
+                    raise ValueError(f"expected sBPF v3 for {role}")
                 if any(prefix in payload for prefix in leaks):
                     raise ValueError(f"local build path leaked into {role}")
                 if attempt == 1:
