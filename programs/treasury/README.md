@@ -4,7 +4,7 @@ The v5 router links the [farm](../farm/README.md), controls the working position
 
 ## Collect trading fees
 
-The local [tag 7](src/lp_fees.rs) candidate collects both protocol-held positions' accrued trading fees into the reBase and wrapped SOL token accounts of `Ei5R9iiaRryKPpGzXt4ZJUjZq6Bc6WfyPEG64nya4KLZ`. Anyone can request collection after adoption. This wallet has no LP authority. The 5% farm integration fee still goes to J4Y. The treasury's 10% issuance share and Lean's raise fee are separate.
+[Instruction 7](src/lp_fees.rs) collects both protocol-held positions' accrued trading fees into the reBase and wrapped SOL token accounts of `Ei5R9iiaRryKPpGzXt4ZJUjZq6Bc6WfyPEG64nya4KLZ`. Anyone can request collection after adoption. This wallet has no LP authority. The 5% farm integration fee still goes to J4Y. The treasury's 10% issuance share and Lean's raise fee are separate.
 
 Use [claim_instructions](../lp_fees.py) with the actual finalized sale bindings. The caller funds missing associated token accounts and signs as fee payer. Run collection separately from rebasing. The router validates both LP receipts, destination addresses and account owners, and checks the vault deltas, price and liquidity after collection. No swap or unwrap is performed. In SOL-only mode, the LP receives wrapped SOL from both swap directions. With output fees, either asset can accrue.
 

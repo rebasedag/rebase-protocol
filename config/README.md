@@ -1,6 +1,6 @@
 # Mainnet addresses
 
-[Protocol](../docs/protocol.md) Â· [Build and test](../docs/testing.md#test-with-the-published-addresses) Â· [Keeper manifest](../keeper/README.md#release-contract)
+[Protocol](../docs/protocol.md) · [Build and test](../docs/testing.md#test-with-the-published-addresses) · [Keeper manifest](../keeper/README.md#release-contract)
 
 The [mainnet config](mainnet.json) contains four public keys used at compile time. The [account map](accounts.json) shows where the programs expect to find the pool, custody accounts and price history. These files are for building and checking the programs. They are neither proof of deployment nor deposit instructions.
 
@@ -13,7 +13,7 @@ The [mainnet config](mainnet.json) contains four public keys used at compile tim
 
 The [binding helper](../programs/bindings.py) also calculates the Meteora DAMM v2 pool and the vaults for reBase and wrapped SOL. These seven addresses feed the two program builds.
 
-The candidate fixes the LP fee recipient in [the claim instruction](../programs/treasury/src/lp_fees.rs). The recipient can receive trading fees but cannot move the positions. Pool fee rates come from Lean and the live DAMM pool.
+The router fixes the LP fee recipient in [the claim instruction](../programs/treasury/src/lp_fees.rs). The recipient can receive trading fees but cannot move the positions. Pool fee rates come from Lean and the live DAMM pool.
 
 ## Deployment record
 

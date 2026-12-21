@@ -60,7 +60,7 @@ os.execvp(args[0], args)
 
 # Loader-v3 preserves the original allocation and zero-fills any unused tail
 # on upgrade. The Fair Launch handover hashes that complete payload.
-DEPLOYED_CAPACITY = {"market": 219256, "observer": 84368}
+DEPLOYED_CAPACITY = {"market": 231864, "observer": 94608}
 
 
 def recipe():

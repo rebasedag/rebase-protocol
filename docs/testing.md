@@ -1,6 +1,6 @@
 # Build and test
 
-[Overview](../README.md) Â· [Protocol rules](protocol.md) Â· [Keeper](../keeper/README.md)
+[Overview](../README.md) · [Protocol rules](protocol.md) · [Keeper](../keeper/README.md)
 
 Use Python 3.12 and Rust with Cargo. Run these commands at the repository root. The Rust crates have separate lockfiles. The two active on-chain entrypoints are the treasury router and the price observer. The farm links into the router.
 
@@ -60,7 +60,7 @@ done
 
 These suites cover escrow handover, claims, refunds, farm deposits and exits, price filtering, supply changes, treasury accounting and corrective swaps.
 
-- [Handover checks](../programs/treasury/tests/handover_checks.py) exercise positive allocations that sum to 100,000 reBase and reject zero allocations, totals off by one base unit and nonzero team or protocol allocations. The [pool tests](../programs/treasury/tests/damm_vm.py) exercise multiple contributor shares. The fixtureâ€™s default split is one example.
+- [Handover checks](../programs/treasury/tests/handover_checks.py) exercise positive allocations that sum to 100,000 reBase and reject zero allocations, totals off by one base unit and nonzero team or protocol allocations. The [pool tests](../programs/treasury/tests/damm_vm.py) exercise multiple contributor shares. The fixture’s default split is one example.
 - [Price continuity](../programs/treasury/tests/price_continuity.py) exercises a rally with and without treasury activity, checks successive publications and verifies that skipped adjustments preserve balances and fractional carry.
 - [Adaptive buybacks](../programs/treasury/tests/adaptive_buy.py) checks a rejected quote, a smaller qualifying purchase, the actual token burn and the remaining budget.
 
@@ -95,13 +95,13 @@ After stripping each ELF, the builder checks for sBPF v3 and zero-fills unused s
 
 ### Expected build outputs
 
-The candidate below has separate hashes from the [deployed release](../config/deployment.json). An upgrade can change the trailing allocation. Always verify the complete finalized payload before setting handover hashes.
+The [finalized deployment](../config/deployment.json) matches both outputs below. The router takes 231,864 bytes. The observer uses 86,272 bytes plus 8,336 trailing zero bytes because the loader increased its allocation by 10,240 bytes. Lean checks the entire payload.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `market.so` | 231,864 | `31b44792676757b718ce5644d5a30668eb42a3750eda071477617e6f80a0eebd` |
-| `observer.so` | 86,272 | `338ef6e187810049f900152f74c9cc3ee844c8960b7062fb222a531d58606648` |
-| `build.json` | 5,120 | `4cb8523574f7b58340ca3bb338c9b62ef1b20cf0fdb5c8a0599458f6bd1ceed3` |
+| `observer.so` | 94,608 | `53ef56079f57c06502e882eb6b03b5fb3709cd665c6971a9388c8cd2baa98588` |
+| `build.json` | 5,120 | `e0a114c73fb696097749988187c20b4df451e20b6426caab35e417e354f28e53` |
 
 `build.json` records the seven address bindings, recipe, tool and source hashes, and both payload hashes. For an on-chain comparison, hash the full ProgramData payload starting at byte 45. Check the [deployment record](../config/deployment.json) for the latest recorded status. The table describes the build outputs only.
 
@@ -144,7 +144,7 @@ The [keeper manifest](../keeper/README.md#release-contract) separately identifie
 
 ## Lean model proofs
 
-The [router upgrade](https://explorer.solana.com/tx/5XnSvjsBdnztU2sCYc4TRkmDLRtD1NZDwhyMBRz5thChkyqDLBXtXnGGKhMzbjihSc3FRqZPYVFjbLovdyJkGBqL) replaced the fixed allocation check. Both executables were rebuilt twice from the [previous release](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567) and matched its finalized mainnet payloads. The observer was unchanged. The following signed receipts correspond to the hashes in the [deployment record](../config/deployment.json). They do not cover the new candidate or the revised fee-adjusted minimum.
+The [router upgrade](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) introduced variable fees. The previous model receipts below apply only to the [earlier deployment](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567). New receipts are pending.
 
 | Lean Client receipt | Statements, solutions and assumptions |
 | --- | --- |
@@ -161,4 +161,4 @@ python3 -B proofs/replay.py "$(lean --print-prefix)/bin/lean" observer rates rou
 
 Each proof applies to its mathematical model under the listed assumptions. Matching program bytes identify the release. The receipts do not establish equivalence to the Rust or sBPF implementation. Solana runtime calls, external venues and economic outcomes require separate review.
 
-The release tests included 32 local launches with 40 SOL accepted. Contributor allocations were 10%, 51.28%, 58% and 60%. Each ran in both pool orientations, with no trade, an 8 SOL buy, a 1,234 token sell and both trades before adoption. All completed LP handover and the first rebase.
+The final padded binaries passed 16 adoption scenarios with SOL-only fees and 12 additional fee configurations. The handover matrix used 40 SOL and four contributor allocations (10%, 51.28%, 58%, 60%). Each allocation covered no trade, a buy, a sale and both trades before adoption.

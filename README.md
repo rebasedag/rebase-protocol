@@ -6,20 +6,20 @@
 
 <p align="center"><strong>Elastic supply and permissionless SOL farming on Solana.</strong></p>
 <p align="center">
-  <a href="https://rebase.ag">Website</a> &nbsp;Â·&nbsp;
-  <a href="https://x.com/reBasedefi">X</a> &nbsp;Â·&nbsp;
-  <a href="#how-it-works">How it works</a> &nbsp;Â·&nbsp;
-  <a href="docs/protocol.md">Protocol rules</a> &nbsp;Â·&nbsp;
-  <a href="config/README.md">Mainnet addresses</a> &nbsp;Â·&nbsp;
-  <a href="keeper/README.md">Keeper guide</a> &nbsp;Â·&nbsp;
+  <a href="https://rebase.ag">Website</a> &nbsp;·&nbsp;
+  <a href="https://x.com/reBasedefi">X</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="docs/protocol.md">Protocol rules</a> &nbsp;·&nbsp;
+  <a href="config/README.md">Mainnet addresses</a> &nbsp;·&nbsp;
+  <a href="keeper/README.md">Keeper guide</a> &nbsp;·&nbsp;
   <a href="docs/testing.md">Build and test</a>
 </p>
 
 ## Mainnet deployment
 
-**This branch contains the variable-fee candidate.** The [deployed revision](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567) still requires a fixed 0.30% output fee. The candidate reads Lean’s fee settings, supports SOL-only collection and adds a permissionless [LP fee claim](programs/lp_fees.py).
+[Router](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) and [observer](https://explorer.solana.com/tx/EXWAQYDkn6YqWq1uWzjHmGW79KeCGYHT37mMoNk95frwGvbhNvtdhaZf7rLRemTBKsBrXcux9USprLdLD1vwmMP) now read the fee settings selected at launch. The router supports SOL-only collection and permissionless [LP fee claims](programs/lp_fees.py).
 
-The [mainnet mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued **100,000 reBase** to the launching wallet. The [router upgrade](https://explorer.solana.com/tx/5XnSvjsBdnztU2sCYc4TRkmDLRtD1NZDwhyMBRz5thChkyqDLBXtXnGGKhMzbjihSc3FRqZPYVFjbLovdyJkGBqL) supports flexible launch allocations. Both programs remain upgradeable. Farm activation requires a separate sale and pool handover. See the [deployment record](config/deployment.json) for the latest recorded router and observer status.
+The [mainnet mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued **100,000 reBase** to the launching wallet. Both programs remain upgradeable. Farm activation requires a separate sale and pool handover. See the [deployment record](config/deployment.json) for the latest recorded router and observer status.
 
 The [launch terms](docs/protocol.md#launch-and-handover) divide the full supply between contributors and the pool. Both allocations must be positive. The sale sets their proportions. The pool also receives 95% of accepted SOL, rounded down.
 
@@ -64,7 +64,7 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1`. The [bui
 
 The [offline builder](docs/testing.md#reproduce-the-mainnet-binaries) pins the compiler and builds both programs twice. The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
 
-Lean Directory lists the [router](https://leanclient.app/p/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya/mainnet-beta) and [observer](https://leanclient.app/p/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs/mainnet-beta). The [four accepted model proofs](docs/testing.md#lean-model-proofs) cover pricing, rates, settlement, treasury accounting, flexible launch allocations and farming. The signed receipts apply to the corresponding earlier deployments and do not verify this candidate.
+Lean Directory lists the [router](https://leanclient.app/p/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya/mainnet-beta) and [observer](https://leanclient.app/p/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs/mainnet-beta). The [four earlier model proofs](docs/testing.md#lean-model-proofs) cover pricing, rates, settlement, treasury accounting, flexible launch allocations and farming. The previous receipts cover earlier program hashes. Checks for this release are in progress.
 
 Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable and its upgrade authority independently before using a deployment.
 
