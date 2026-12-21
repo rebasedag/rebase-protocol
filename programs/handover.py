@@ -3,14 +3,15 @@ import argparse
 import json
 from pathlib import Path
 import sys
-from struct import unpack_from
+from struct import Struct, unpack_from
 
 from solders.instruction import AccountMeta, Instruction
 from solders.compute_budget import set_compute_unit_limit
 from solders.pubkey import Pubkey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from keeper.protocol import ATA, LEAN, LOADER, TOKEN, TOKEN_2022, damm_addresses, pda
+from keeper.damm_state import FeeTerms
+from keeper.protocol import ATA, LEAN, LOADER, TOKEN, TOKEN_2022, Refused, damm_addresses, pda
 from programs.bindings import keys_for_build
 
 PREPARE = 'payer+ tick+ book+ farm+ working-x+ working-y+ asset+ proceeds+ x+ y mint token system'
@@ -21,6 +22,10 @@ LAUNCH_SUPPLY = 100_000 * 10**6
 # The first mainnet executable can only adopt one split. Never green-light
 # different terms against those bytes, even while preparing its replacement.
 ORIGINAL_ROUTER = bytes.fromhex('69117f3751144e77b2de207e50481c063ef33e9982f07ed595adb1590b3b9a3a')
+# The subsequent flex-v3 deployment accepts more splits but still checks static 30 bp.
+FLEX_V3_ROUTER = bytes.fromhex('0d9e60b0fd274103ddc92303f8ebec9f0e266ab1758f330c456a8b3a68b93fec')
+FEE_LAYOUT = Struct('<BBHQQQHHHII')
+STATIC_FEES = FeeTerms(0, 0, 0, 3_000_000, 0, 0, 0, 0, 0, 0, 0)
 
 
 def check(ok, why):
@@ -28,15 +33,37 @@ def check(ok, why):
         raise ValueError(why)
 
 
+def decode_fees(raw):
+    """Lean Announce[198:240] / launch[602:644], in keeper FeeTerms order."""
+    check(len(raw) == FEE_LAYOUT.size, 'wrong DAMM fee length')
+    try:
+        return FeeTerms(*FEE_LAYOUT.unpack(raw))
+    except Refused as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def announcement_fees(ix):
+    """Read validated fee fields only. Use validate_announcement for the other sale terms."""
+    d = ix.data
+    check(ix.program_id == LEAN and len(d) in (304, 312) and d[0] == 0, 'wrong Split SOL release')
+    return decode_fees(d[198:240])
+
+
 def validate_announcement(ix, router, mint, expected_hash, *, soft, hard, wallet_limit=0,
-                          now=None, window=None):
+                          now=None, window=None, fees=None):
     """Validate the decoded Lean instruction only. Caps and limit are in lamports.
 
-    This does not validate sibling token, escrow or wallet instructions. Inspect
-    the full message and simulate before signing anything.
+    Pass fees=FeeTerms(...) to require the exact selected terms. Otherwise read
+    the announcement's validated fees. This does not validate sibling token,
+    escrow or wallet instructions. Inspect the full message and simulate before
+    signing anything.
     """
     d = ix.data
-    check(ix.program_id == LEAN and len(d) in (304,312) and d[0] == 0, 'wrong Split SOL release')
+    selected = announcement_fees(ix)
+    if fees is not None:
+        check(selected == fees, 'different DAMM fee terms')
+    if expected_hash in (ORIGINAL_ROUTER, FLEX_V3_ROUTER):
+        check(selected == STATIC_FEES, 'legacy router only supports static 30 bp in both tokens')
     check(len(ix.accounts) == 10, 'unexpected announcement accounts')
     sale, owner, source, escrow, x, auth, token, _, program, data = [m.pubkey for m in ix.accounts]
     check(x == mint and token == TOKEN and program == router and data == pda(LOADER,router),
@@ -69,9 +96,8 @@ def validate_announcement(ix, router, mint, expected_hash, *, soft, hard, wallet
           and team == protocol == 0, 'wrong token split')
     if expected_hash == ORIGINAL_ROUTER:
         check(contributors == LAUNCH_SUPPLY // 10, 'original router only supports 10/90')
-    check(d[196:202] == bytes([0,1,0,0,0,0]) and unpack_from('<Q',d,202)[0] == 3_000_000
-          and not any(d[210:240]) and d[240:272] == bytes(dest),
-          'expected pro rata, static 30 bp, both tokens, unlocked NFT to issuer')
+    check(d[196:198] == bytes([0,1]) and d[240:272] == bytes(dest),
+          'expected pro rata, unlocked NFT to issuer')
     check(not any(d[272:304]), 'expected empty AMM config for DAMM v2')
     return dest
 

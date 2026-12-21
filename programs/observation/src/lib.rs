@@ -18,3 +18,8 @@ mod filter;
 #[cfg(test)]
 #[cfg_attr(feature = "damm-v2", path = "damm_tests.rs")]
 mod tests;
+#[cfg(all(
+    feature = "damm-v2",
+    any(test, feature = "local-fixture", feature = "mainnet")
+))]
+mod venue_fees;

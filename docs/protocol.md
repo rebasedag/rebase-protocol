@@ -27,13 +27,21 @@ Settlement is permissionless after 120 seconds. Each call accounts for up to 300
 
 The [router](../programs/treasury/src/damm.rs) reads the contributor and pool allocations from the finalized Lean sale record. Each must be positive and together they must equal **100,000 reBase** exactly (100,000,000,000 base units at six decimals). Team and protocol token allocations are zero. The sale fixes the amounts. Later trades and rebases can change pool inventory.
 
-Check the router hash in the [deployment record](../config/deployment.json) against the [build outputs](testing.md#expected-build-outputs). The [original router](testing.md#original-lean-model-proofs) accepts only its original allocation. The [handover validator](../programs/handover.py) preserves that restriction for the original hash.
+Verify the finalized router and observer against the [build outputs](testing.md#expected-build-outputs) before using these fee modes. The [current deployment record](../config/deployment.json) identifies an earlier build. The original router accepts only its original allocation. The [handover validator](../programs/handover.py) preserves that restriction for the original hash.
 
 The sale distributes tokens pro rata. Accepted SOL is the smaller of the amount raised and the hard cap, and must reach the positive soft cap. The pool receives 95% and the launch fee takes 5%, each rounded down to whole lamports. The [keeper](../keeper/README.md#lean-launch-and-custody) checks the sale terms, claims and custody.
 
 **Opening price.** For `S` accepted SOL, `C` contributor tokens and `P` pool tokens, the average contribution price is `S / C` SOL per token. The opening pool price is approximately `0.95 × S / P`, before rounding and trades. The ratio between the two prices depends on the sale allocation.
 
-The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked. The DAMM v2 pool charges a static 30 basis points on the output token in either direction.
+The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked. Lean sets the trading fee, optional launch schedule, dynamic fee and fee currency. The router uses the live pool values for each swap.
+
+### Trading fees
+
+The [shared decoder](../programs/observation/src/venue_fees.rs) reads the authenticated pool. A linear schedule subtracts one reduction per elapsed period, stopping at the final period. DAMM adds the variable component using the stored volatility accumulator. For a 50% starting fee falling to 2% over eight minutes, the base decreases by six percentage points a minute. A fixed fee has zero periods.
+
+When Lean selects SOL only, wSOL must be token B. Buys pay fees on input. Sales pay fees on output. In both-token mode the fee always applies to output. The pool charges its fee before splitting revenue between the venue and LPs.
+
+Anyone can [request payment](../programs/lp_fees.py) of both protocol positions' LP fees to `Ei5R9iiaRryKPpGzXt4ZJUjZq6Bc6WfyPEG64nya4KLZ`. This address has no authority over either LP. The deposit fee and the treasury’s share of issuance remain separate.
 
 ## Liquidity and repricing
 
@@ -54,7 +62,7 @@ Later rebase mints follow a separate rule. Ten percent of each gross rebase mint
 
 Sales require a filtered price strictly above 95% of the running high. At or below 80% of that high, buybacks can spend accounted sale proceeds and burn the measured purchase. Each action has its own 15-minute cooldown. Neither uses farm deposits.
 
-Both actions try the full eligible input within the depth limit, then search smaller inputs if the quote fails. Net output must reach 99% of the filtered quote and stay within 1% of active output inventory. Integer rounding can hide valid amounts, including whole-token sales. If no probe passes, the trade fails without consuming its cooldown.
+Both actions try the full eligible input within the depth limit, then search smaller inputs if the quote fails. Net output must reach 99% of the fee-adjusted filtered quote and stay within 1% of active output inventory. Integer rounding can hide valid amounts, including whole-token sales. If no probe passes, the trade fails without consuming its cooldown.
 
 The first successful buy sets a six-hour budget split into 24 quarter-hour turns. A smaller buy consumes its turn and charges only the actual spend. Later shares stay fixed. Missed turns never stack, and unused proceeds remain booked for the next budget.
 

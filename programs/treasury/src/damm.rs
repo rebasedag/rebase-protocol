@@ -2,8 +2,12 @@
 //! position and pool. The caller supplies only a one-byte instruction tag.
 use super::*;
 use curve::{inventory, Pool, HIGH, LOW};
+use venue_fees::{Fees, SCALE};
+#[path = "lp_fees.rs"]
+mod lp_fees;
 #[path = "price_guard.rs"]
 mod price_guard;
+pub use lp_fees::claim_fees;
 const CP: Key = Key::from_str_const("cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG");
 const AUTH: Key = Key::from_str_const("HLnpSz9h2S4hiLQ43rnSD9XkcUThA7B8hQMKmDaiTLcC");
 #[cfg(not(feature = "mainnet"))]
@@ -56,8 +60,32 @@ pub struct Venue {
     l: u128,
     s: u128,
     reverse: bool,
+    fees: Fees,
 }
 impl Venue {
+    /// One percent execution tolerance relative to the *net* oracle value.
+    /// Round the complete ratio once, upward, even for a sub-unit fee.
+    fn ratio(&self, sale: bool, price: u64) -> Result<(u128, u128), E> {
+        require(price > 0, E::InvalidArgument)?;
+        let (n, d) = if sale {
+            (u128::from(price), UNIT)
+        } else {
+            (UNIT, u128::from(price))
+        };
+        Ok((
+            n * 99 * u128::from(SCALE - self.fees.numerator),
+            d * 100 * u128::from(SCALE),
+        ))
+    }
+    fn at_least((n, d): (u128, u128), amount: u64) -> Result<u64, E> {
+        let (floor, remainder) = curve::divide(curve::wide(n, u128::from(amount)), d)?;
+        let result = floor.checked_add(u128::from(remainder != 0)).ok_or(MATH)?;
+        require(result > 0, E::InvalidArgument)?;
+        u64::try_from(result).map_err(|_| MATH)
+    }
+    pub fn minimum(&self, sale: bool, amount: u64, price: u64) -> Result<u64, E> {
+        Self::at_least(self.ratio(sale, price)?, amount)
+    }
     pub fn sale_amount(&self, limit: u64, price: u64, cap: u64) -> Result<u64, E> {
         self.trade_amount(true, limit, price, cap)
     }
@@ -71,7 +99,9 @@ impl Venue {
         let pool = Pool {
             l: self.l,
             s: self.s,
+            fees: self.fees,
         };
+        let ratio = self.ratio(sale, price)?;
         let admissible = |n| {
             if n == 0 {
                 return false;
@@ -79,7 +109,7 @@ impl Venue {
             let Ok((_, out)) = pool.swap_output(sale != self.reverse, n) else {
                 return false;
             };
-            out > 0 && out <= cap && min_receive(sale, n, price).is_ok_and(|min| out >= min)
+            out > 0 && out <= cap && Self::at_least(ratio, n).is_ok_and(|min| out >= min)
         };
         if admissible(hi) {
             return Ok(hi);
@@ -100,6 +130,7 @@ impl Venue {
         Pool {
             l: self.l,
             s: self.s,
+            fees: self.fees,
         }
         .depth(sale != self.reverse)
     }
@@ -119,9 +150,6 @@ fn pool(a: &AccountInfo) -> Result<Venue, E> {
             && a.is_writable
             && d.len() == 1112
             && d[..8] == [241, 154, 109, 4, 17, 177, 109, 188]
-            && d[8..16] == 3_000_000u64.to_le_bytes()
-            && d[16..48] == [0; 32]
-            && d[54..152] == [0; 98]
             && (LOW + 1..HIGH).contains(&word(&d, 152)?)
             && d[696] == 1
             && &d[168..200] == first.as_ref()
@@ -130,7 +158,8 @@ fn pool(a: &AccountInfo) -> Result<Venue, E> {
             && &d[264..296] == vb.as_ref()
             && word(&d, 424)? == LOW
             && word(&d, 440)? == HIGH
-            && d[480..485] == [1, 0, 0, 0, 0]
+            && d[480..484] == [1, 0, 0, 0]
+            && (!reverse || d[484] == 0)
             && d[485] == 1
             && d[486] == 1,
         INVALID,
@@ -139,6 +168,11 @@ fn pool(a: &AccountInfo) -> Result<Venue, E> {
         reverse,
         l: word(&d, 360)?,
         s: word(&d, 456)?,
+        fees: venue_fees::current(
+            &d,
+            u64::try_from(Clock::get()?.unix_timestamp).map_err(|_| MATH)?,
+        )
+        .ok_or(INVALID)?,
     };
     require(p.l > 0 && (LOW..=HIGH).contains(&p.s), INVALID)?;
     Ok(p)
@@ -363,7 +397,11 @@ fn sale_nft(pid: &Key, sale: &AccountInfo, issuer: &Key) -> Result<Key, E> {
     let record: &[u8; 744] = (&d[..]).try_into().map_err(|_| INVALID)?;
     macro_rules! amount {
         ($offset:literal) => {
-            u64::from_le_bytes(record[$offset..$offset + 8].try_into().map_err(|_| INVALID)?)
+            u64::from_le_bytes(
+                record[$offset..$offset + 8]
+                    .try_into()
+                    .map_err(|_| INVALID)?,
+            )
         };
     }
     let accepted = amount!(272);
@@ -385,9 +423,9 @@ fn sale_nft(pid: &Key, sale: &AccountInfo, issuer: &Key) -> Result<Key, E> {
             && &d[472..504] == pid.as_ref()
             && &d[536..568] == issuer.as_ref()
             && &d[568..572] == b"mint"
-            && d[600..606] == [0, 1, 0, 0, 0, 0]
-            && amount!(606) == 3_000_000
-            && d[614..644] == [0; 30]
+            && d[600..602] == [0, 1]
+            && d[602] <= 1
+            && d[603] <= 1
             && &d[644..676] == issuer.as_ref()
             && d[676..712] == [0; 36],
         INVALID,
@@ -405,6 +443,23 @@ fn adopt(pid: &Key, a: &[AccountInfo], lpseed: &[&[u8]], now: u64) -> ProgramRes
         return Err(E::NotEnoughAccountKeys);
     };
     let original = sale_nft(pid, sale, issuer.key)?;
+    // Lean serializes fees consecutively. DAMM stores them in an aligned
+    // structure with separate mutable accumulator and reference fields.
+    {
+        let terms = sale.try_borrow_data()?;
+        let pool = pair.try_borrow_data()?;
+        require(
+            pool.len() == 1112
+                && terms[602] == pool[484]
+                && terms[603] == pool[56]
+                && terms[604..606] == pool[22..24]
+                && terms[606..614] == pool[8..16]
+                && terms[614..630] == pool[24..40]
+                && terms[630..636] == pool[74..80]
+                && terms[636..644] == pool[64..72],
+            INVALID,
+        )?;
+    }
     let (w, bw) = Key::find_program_address(&[b"position"], pid);
     let (_, bi) = Key::find_program_address(&[b"mint"], pid);
     let physical = read(x, 36)?;
@@ -608,11 +663,16 @@ pub fn tick(
     let market = Pool {
         l: before.l - mobile,
         s: before.s,
+        fees: before.fees,
     };
     let mut rate = live::RateState::load(state)?;
     let observed = observation(feed, now)?;
     let conflict = price_guard::check_samples(
-        &rest[0], read(feed, 0)?, observed.high, before.s, before.reverse,
+        &rest[0],
+        read(feed, 0)?,
+        observed.high,
+        before.s,
+        before.reverse,
     )?;
     let physical = read(x, 36)?;
     let supply = ledger.reconcile(pid, now, physical)?;
@@ -748,14 +808,27 @@ mod tests {
                 l: 50_000_000_000 * q,
                 s: q,
                 reverse,
+                fees: Fees {
+                    numerator: 3_000_000,
+                    only_b: false,
+                },
             };
             let (depth, cap) = v.depth(true).unwrap();
             assert_eq!(v.sale_amount(80_000_000, 1_000_000, cap), Ok(80_000_000));
-            let fill = v.sale_amount(depth, 1_000_000, cap).unwrap();
+            assert_eq!(v.sale_amount(depth, 1_000_000, cap), Ok(depth));
+            let fill = v.sale_amount(depth, 1_003_000, cap).unwrap();
             assert!(fill > 300_000_000 && fill < depth);
-            let pool = Pool { l: v.l, s: v.s };
+            let pool = Pool {
+                l: v.l,
+                s: v.s,
+                fees: v.fees,
+            };
             let (_, out) = pool.swap_output(!reverse, fill).unwrap();
-            assert!(out >= min_receive(true, fill, 1_000_000).unwrap() && out <= cap);
+            assert!(out >= v.minimum(true, fill, 1_003_000).unwrap() && out <= cap);
+            assert!(
+                pool.swap_output(!reverse, fill + 1).unwrap().1
+                    < v.minimum(true, fill + 1, 1_003_000).unwrap()
+            );
             assert_eq!(v.sale_amount(depth, 1_100_000, cap), Err(E::Custom(4)));
             assert_eq!(v.sale_amount(1, 1_000_000, cap), Err(E::Custom(4)));
             assert_eq!(v.sale_amount(0, 1_000_000, cap), Err(E::Custom(4)));
@@ -776,19 +849,29 @@ mod tests {
                 76_269_505_762_459_317_323,
             ),
         ] {
-            let venue = Venue { l, s, reverse };
+            let fees = Fees {
+                numerator: 3_000_000,
+                only_b: false,
+            };
+            let venue = Venue {
+                l,
+                s,
+                reverse,
+                fees,
+            };
             let (depth, cap) = venue.depth(false).unwrap();
             assert_eq!((depth, cap), (28_499_999, 487_199_999));
-            let price = 58_497;
-            let pool = Pool { l, s };
+            // A reference slightly below spot exercises the partial input path
+            // even though the fee is now accounted for before slippage.
+            let price = 58_322;
+            let pool = Pool { l, s, fees };
             let output = |n| pool.swap_output(reverse, n).unwrap().1;
-            let minimum = |n| min_receive(false, n, price).unwrap();
+            let minimum = |n| venue.minimum(false, n, price).unwrap();
             let slice = 600_000_000 / PERIODS;
             assert!(output(slice) < minimum(slice));
             assert_eq!(venue.buy_amount(20_000_000, price, cap), Ok(20_000_000));
             let fill = venue.buy_amount(slice, price, cap).unwrap();
-            assert_eq!(fill, 20_125_160);
-            assert_eq!(output(fill), 340_597_098);
+            assert!(fill >= 20_000_000 && fill < slice);
             assert_eq!(output(fill), minimum(fill));
             assert!(output(fill + 1) < minimum(fill + 1));
             assert_eq!(venue.buy_amount(slice, 57_000, cap), Err(E::Custom(4)));

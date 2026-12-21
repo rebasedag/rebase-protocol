@@ -1,6 +1,8 @@
 # reBase router settlement and treasury accounting
 
-`Bounty.Target` is a conjunction of seven properties of a natural-number model of the integrated DAMM v2 router. `Solution.target` proves it using Lean 4.36.0 and Std. The source reference is rebase-protocol commit `642a6f068af41d5c1de9b2c8954f464806707e62`, under `programs/treasury/src/`.
+**Local proof only.** `Solution.target` proves the eight properties in `Bounty.Target` for a natural-number model of the DAMM v2 router using Lean 4.36.0 and Std. This revision covers the current fee in the treasury quote and minimum. It has no Directory receipt.
+
+The [prior signed receipt](https://leanclient.app/proofs/2d6ce2c972956797a5b5beb47da6990fdceecbf8d9eb1888274a41d9e1458fc7) covers the earlier seven-property model with a fixed 0.30% output fee and a minimum based on the gross filtered quote. Its statement SHA-256 is `fddfa11bce1260934fe5b7e7296d802d770346c88b6813de3744d7093a13c2ef`. The [archived sources](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567/proofs/router) reference rebase-protocol commit `642a6f068af41d5c1de9b2c8954f464806707e62` under `programs/treasury/src/`.
 
 X amounts are six-decimal base units. SOL amounts are lamports of wSOL. Prices are lamports per whole X. The pool root is Q64.64. In reverse order wSOL is token A. Economic supply sizes the rebase and sets both inventory floors. Physical supply tracks issuance and burns.
 
@@ -14,11 +16,14 @@ X amounts are six-decimal base units. SOL amounts are lamports of wSOL. Prices a
 ## Treasury (tags 0 and 1)
 
 - `ScheduleLaw` maps to the buy branch of `lib.rs::process`. The first k slices sum to `k * (cap / 24) + min(k, cap % 24)` with integer division. All 24 scheduled slices sum to the budget. Execution can spend less.
-- `SearchLaw` maps to `damm.rs` function `Venue::trade_amount`, `curve.rs` functions `depth` and `swap_output`, `router.rs` function `depth_limits` and `lib.rs` function `min_receive`. Both directions try the capped input, then bisect with 64 steps for a u64 interval. A positive selection passes the quote checks, including the 99% price minimum and 1% output cap. Below the limit the next integer fails. No monotonicity is assumed. A larger passing amount may exist even when the search returns zero.
+- `MinimumLaw` maps to `Venue::ratio`, `Venue::at_least` and `Venue::minimum` in `damm.rs`. For positive filtered price `P`, full input `a`, fee numerator `F` and `D = 1,000,000,000`, the exact filtered quote is `a × P / 1,000,000` for sales and `a × 1,000,000 / P` for buys. Both directions use `ceil(99 × filtered_quote × (D − F) / (100 × D))`. A single division rounds up only when the full product has a remainder. The proof shows that meeting this minimum is equivalent to the exact cross-multiplied inequality, including equality.
+- `SearchLaw` maps to `Venue::trade_amount`, `curve.rs` functions `depth` and `swap_output`, and `router.rs` function `depth_limits`. The curve uses `floor(amount × (D − F) / D)` on B input in OnlyB mode and on output otherwise. OnlyB requires wSOL as token B. The search tries the capped input, then bisects with 64 steps for a u64 interval. A positive selection meets the minimum and the 1% inventory cap. Below the limit the next integer fails. No monotonicity is assumed. A larger passing amount may exist even when the search returns zero.
 - `TradeLaw` maps to `lib.rs::process` and `router.rs::elapsed`. A zero result preserves the entire state. Successful trades check measured output independently of the quote and exclude a second trade on the same side for 900 seconds. Sales require price strictly above 95% of high. Buys require price at or below 80%, roll the window on an empty or expired budget, debit only the selected spend, consume the turn once, retain unspent proceeds and burn the measured X.
 - `HistoryLaw` composes ticks and trades in any finite order without intervening external balance changes. It accounts for physical supply, LP burns, buyback burns, pending X including carry and sold X, and proceeds net of buy spend. Starting with funded accounts and carry below ten, each account remains funded and the excess above each booked balance stays constant.
 
 ## Assumptions and limits
+
+`Trade.feeNumerator` and `Trade.onlyB` represent the decoded pool fee and collection mode for one trade. The same fee applies to all search probes and the independent measured-output check. The model checks the V1 ceiling of 990,000,000 and the OnlyB mint order. It assumes the router has already validated the pool and computed the current scheduled and dynamic fee. It does not prove the decoder, activation timing or volatility calculation.
 
 Inputs represent decoded, authenticated observations, accepted timestamps and highs, reconciled supply, the final integrated exposure and direction, and valid pool and ledger data. The solver supplies the projected root and liquidity when reached. Successful effects assume the checked arithmetic, measured token and vault deltas, mint and burn operations, and dust readings required by Rust. The model uses exact wide products and integer division. It omits general machine-width and serialization checks.
 
@@ -26,13 +31,12 @@ A committed tick includes a successful skip. A rejected trade is modeled as an u
 
 ## Local check
 
-Run in this directory with Lean 4.36.0 on PATH.
+Run in this directory with Lean 4.36.0 on PATH. The replay compiles the model, sanity checks, examples and solution in a temporary directory and checks axiom dependencies.
 
 ```sh
-lean -DwarningAsError=true -o Bounty.olean Bounty.lean
-LEAN_PATH=. lean -DwarningAsError=true Solution.lean
+python3 -B ../replay.py "$(lean --print-prefix)/bin/lean" router
 ```
 
-## Release scope
+## Prior release scope
 
-The deployment includes flexible launch allocations. The settlement and rate rules described above remain unchanged from the cited revision. The allocation check is covered by a separate farm and handover model.
+The deployment associated with the prior receipt included flexible launch allocations. Its settlement and rate rules were unchanged from the cited revision. The allocation check is covered by a separate farm and handover model.

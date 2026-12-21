@@ -94,17 +94,17 @@ pub fn market(accounts: &[AccountInfo], _clock: &Clock, now: u64) -> Result<Head
             && &d[264..296] == vault_b.as_ref()
             && u128::from_le_bytes(word(&d, 360)?) > 0
             && number(&d, 472)? <= now
-            // Timestamp activation, enabled, SPL x2, both output tokens, customizable, fee v1.
-            && d[480..487] == [1, 0, 0, 0, 0, 1, 1],
+            // Timestamp activation, enabled, SPL x2, customizable pool, fee v1.
+            && d[480..484] == [1, 0, 0, 0]
+            && (!quote_first || d[484] == 0)
+            && d[485..487] == [1, 1]
+            && crate::venue_fees::current(&d, now).is_some(),
         MARKET,
     )?;
     // A two-sided raise opens inside the range. Swaps move only the live root.
     let initial = u128::from_le_bytes(word(&d, 152)?);
     check(
-        number(&d, 8)? == 3_000_000
-            && d[16..48] == [0; 32] // no base fee schedule
-            && d[54..152] == [0; 98] // no compounding or dynamic fees
-            && LOW < initial
+        LOW < initial
             && initial < HIGH
             && u128::from_le_bytes(word(&d, 424)?) == LOW
             && u128::from_le_bytes(word(&d, 440)?) == HIGH,

@@ -13,6 +13,8 @@ The [mainnet config](mainnet.json) contains four public keys used at compile tim
 
 The [binding helper](../programs/bindings.py) also calculates the Meteora DAMM v2 pool and the vaults for reBase and wrapped SOL. These seven addresses feed the two program builds.
 
+The candidate fixes the LP fee recipient in [the claim instruction](../programs/treasury/src/lp_fees.rs). The recipient can receive trading fees but cannot move the positions. Pool fee rates come from Lean and the live DAMM pool.
+
 ## Deployment record
 
 See [deployment.json](deployment.json) for the latest recorded program slots, hashes and authority information. The [mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued 100,000 [reBase](https://explorer.solana.com/address/2ZBXLa8ystgZ6rzNR2RJYWyDXLWXGnxmfcbrjengbase) to the launching wallet. The [sale and handover](../docs/protocol.md#launch-and-handover) are separate steps.

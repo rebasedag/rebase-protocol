@@ -11,6 +11,9 @@ mod market;
 #[cfg(feature = "damm-v2")]
 #[path = "damm.rs"]
 mod market;
+#[cfg(feature = "damm-v2")]
+#[path = "../../observation/src/venue_fees.rs"]
+mod venue_fees;
 #[cfg(all(feature = "damm-v2", feature = "wide-grid"))]
 compile_error!("Choose DAMM v2 or a historical DLMM build, never both.");
 #[cfg(all(feature = "live-rate", not(feature = "damm-v2")))]
@@ -127,6 +130,7 @@ fn validate_mints<'a>(x: &AccountInfo<'a>, y: &AccountInfo<'a>, issuer: &Key) ->
     }
     Ok(())
 }
+#[cfg(any(not(feature = "damm-v2"), test))]
 fn min_receive(sale: bool, amount: u64, price: u64) -> Result<u64, E> {
     let (numerator, denominator) = if sale {
         (u128::from(amount) * u128::from(price), UNIT)
@@ -164,6 +168,10 @@ pub fn process(pid: &Key, a: &[AccountInfo], data: &[u8]) -> ProgramResult {
     #[cfg(feature = "damm-v2")]
     if data == [6] {
         return bootstrap::prepare(pid, a);
+    }
+    #[cfg(feature = "damm-v2")]
+    if data == [7] {
+        return market::claim_fees(pid, a);
     }
     #[cfg(feature = "integrated")]
     match data {
@@ -337,6 +345,9 @@ pub fn process(pid: &Key, a: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let reserve_out = read(out_vault, 64)?;
     let lamports = sol.lamports();
     require(before >= amount, E::InsufficientFunds)?;
+    #[cfg(feature = "damm-v2")]
+    let min = venue.minimum(sale, amount, price)?;
+    #[cfg(not(feature = "damm-v2"))]
     let min = min_receive(sale, amount, price)?;
     let seeds: &[&[u8]] = &[b"treasury", &[bump]];
     #[cfg(feature = "damm-v2")]

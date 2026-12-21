@@ -2,6 +2,14 @@
 
 The v5 router links the [farm](../farm/README.md), controls the working position and accounts for treasury inventory. Tag 6 prepares custody without issuing tokens. Tag 3 adopts the finalized launch position and sets the first settlement timestamp. The [launch record](../../docs/protocol.md#launch-and-handover) must allocate exactly 100,000 reBase between contributors and the pool, with a positive amount for each.
 
+## Collect trading fees
+
+The local [tag 7](src/lp_fees.rs) candidate collects both protocol-held positions' accrued trading fees into the reBase and wrapped SOL token accounts of `Ei5R9iiaRryKPpGzXt4ZJUjZq6Bc6WfyPEG64nya4KLZ`. Anyone can request collection after adoption. This wallet has no LP authority. The 5% farm integration fee still goes to J4Y. The treasury's 10% issuance share and Lean's raise fee are separate.
+
+Use [claim_instructions](../lp_fees.py) with the actual finalized sale bindings. The caller funds missing associated token accounts and signs as fee payer. Run collection separately from rebasing. The router validates both LP receipts, destination addresses and account owners, and checks the vault deltas, price and liquidity after collection. No swap or unwrap is performed. In SOL-only mode, the LP receives wrapped SOL from both swap directions. With output fees, either asset can accrue.
+
+For an offline unsigned transaction use `python -m programs.lp_fees --config MANIFEST --pin SHA256 --payer PUBLIC_KEY --blockhash RECENT_HASH` from the project root. Only use a verified deployment supporting tag 7. The [local VM test](tests/lp_fees.py) covers both mint orders, receipt accounting and repeated claims.
+
 ## LP settlement
 
 Tag 2 takes one byte, `[2]`, and 21 distinct accounts. A `+` marks a writable account. No instruction account signs. The order is the same for either DAMM token order.
@@ -32,7 +40,7 @@ Tag 0 sells pending X above 95% of the filtered running high. Tag 1 buys X at or
 
 The first successful buy fixes a budget of accounted proceeds for 24 quarter-hour turns. Distribute remainder lamports to the earliest turns. Try the minimum of this turn's share, accounted proceeds, unspent budget and depth. Sales start at the lesser of pending X and depth.
 
-For either trade, try the capped input first. If it fails, bisect between zero and the rejected input. A passing quote keeps the root in range and returns positive output after fees, at least 99% of the filtered quote rounded up and at most 1% of active output inventory. Rounding can hide valid fills. If no probe passes, the instruction returns `Custom(4)` without consuming a turn or cooldown.
+For either trade, try the capped input first. If it fails, bisect between zero and the rejected input. A passing quote keeps the root in range and returns positive output after fees, at least 99% of the fee-adjusted filtered quote rounded up and at most 1% of active output inventory. Rounding can hide valid fills. If no probe passes, the instruction returns `Custom(4)` without consuming a turn or cooldown.
 
 A successful smaller buy consumes the turn and charges only the measured spend. Future shares stay fixed. Missed turns do not stack. Unspent proceeds remain booked for the next budget.
 

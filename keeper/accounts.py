@@ -6,7 +6,7 @@ from struct import Struct, unpack_from
 from solders.account import Account
 from solders.pubkey import Pubkey
 
-from . import damm, damm_state, rates
+from . import correction, damm, damm_state, rates
 from .launch import decode_sale
 from .protocol import (ABI, CP, DLMM, LEAN, LOADER, SYSTEM, TOKEN, V3, V4, V5, Refused, Snapshot,
                        damm_eligible_at, digest, require)
@@ -122,6 +122,7 @@ class Bank:
         raw = self.live_data("pool", CP, 1112)
         pool = damm_state.decode_pool(self.keys, raw, now)
         require(u64(raw, 472) == sale.opened, "DAMM activation differs from Lean finalization")
+        require(pool.fees == sale.fees, "DAMM fees differ from Lean launch")
         passive = damm_state.position(self, "passive", "passive", "mint")
         sale.check_passive(pool, wide(raw, 152), passive)
         require(passive + pool.permanent < pool.liquidity, "no working DAMM liquidity")
@@ -133,6 +134,9 @@ class Bank:
         require(x <= recorded_x <= rx - fee_x and y <= recorded_y <= ry - fee_y,
                 "unbacked DAMM liquidity")
         self.monitor.update(spot=pool.spot, quoteFirst=pool.quote_first, activeX=x, activeY=y,
+                            swapFeeNumerator=pool.fee_numerator, collectFeeMode=pool.fees.collect,
+                            baseFeeNumerator=pool.fees.base_at(pool.elapsed),
+                            dynamicFeeEnabled=bool(pool.fees.dynamic), dynamicFeeNumerator=pool.variable_fee,
                             launch=str(self.keys["launch"]),
                             lpKey=str(self.keys["passive"]), passiveLiquidity=passive,
                             acceptedLamports=sale.accepted, poolQuoteLamports=sale.pool_quote,
@@ -149,6 +153,7 @@ class Bank:
         x, y = pool.inventory(work)
         self.monitor.update(workingX=x, workingY=y, dustX=self.tick.dust_x, dustY=self.tick.dust_y,
                             untrackedX=wx-self.tick.dust_x, untrackedY=wy-self.tick.dust_y)
+        return work
 
     def position(self, active):
         require(0 <= active < 70, "active bin outside supported range")
@@ -233,6 +238,7 @@ class Bank:
         if self.release.abi == V5:
             supply = damm_state.economic_supply(farm, physical, now)
             self.monitor.update(economicSupply=supply, burnFloorX=(supply + 999) // 1000)
+            return supply
 
     def clock(self):
         clock = self.read("clock", SYSVAR, 40)
@@ -257,9 +263,10 @@ class Bank:
             return live.request_address(self.release.market, self.keys["payer"], self.tick.last)
         return self.tick.request
 
-    def snapshot(self, action="auto"):
+    def snapshot(self, action="auto", *, activation=False):
         is_live = self.release.abi != V3
         is_damm = self.release.abi == V5
+        require(not activation or (is_damm and action == "auto"), "activation requires v5 auto")
         require(action in ("auto", *ABI) or (self.release.abi == V4 and action == "request"),
                 "unsupported keeper action")
         if is_damm:
@@ -294,11 +301,13 @@ class Bank:
         else:
             active, supply = self.venue()
         feed, due = self.observation(now)
-        if action == "observe" or not feed[1] or now - feed[0] > 90:
+        # Journal initialization must verify custody and both ledgers even
+        # before the first publication. Ordinary sampling can start immediately.
+        if not activation and (action == "observe" or not feed[1] or now - feed[0] > 90):
             return now, feed, ["observe"] if due else []
         if is_damm:
             if action in ("auto", "reprice"):
-                self.damm_working(pool, passive)
+                work = self.damm_working(pool, passive)
         else:
             depth_x, depth_y, bin_price = self.position(active)
         owner = self.release.market
@@ -313,7 +322,8 @@ class Bank:
             require(remainder < 10, "invalid tick sale remainder")
             require(consumed_high or not (any(upcoming) or remainder), "tick issuance without baseline")
         s = Snapshot(now, *feed, due, last_tick, consumed_high, *unpack_from("<8Q", book, 1))
-        require(0 < s.tick <= now and s.tick_high <= s.high and max(s.sale_at, s.buy_at) <= now
+        require(0 < s.tick <= now and (not s.price or s.tick_high <= s.high)
+                and max(s.sale_at, s.buy_at) <= now
                 and s.start <= now // 900 and s.last <= now // 900 + 1
                 and s.spent <= s.budget, "invalid tick or buy window")
         require(self.asset("asset", "x", "treasury") >= s.pending
@@ -322,18 +332,25 @@ class Bank:
         eligible = s.eligible(abi=self.release.abi)
         if self.release.abi == V4 and self.eligible_at is not None and now >= self.eligible_at:
             eligible.append("reprice")
-        # The first deposit creates the farm. A sale never needs the farm.
-        if action == "sale" or (action == "auto" and self.accounts.get("farm") is None):
+        # V5 adoption activates the farm. Only ordinary polling may omit it.
+        if action == "sale" or (action == "auto" and not activation and self.accounts.get("farm") is None):
             eligible = [a for a in eligible if a in ("observe", "sale")]
         else:
-            self.farm(now, supply)
+            economic = self.farm(now, supply)
         if is_damm:
+            if "reprice" in eligible and action in ("auto", "reprice"):
+                history = self.live_accounts[self.keys["observations"]].data
+                intervals = damm.settlement_intervals(self.keys, self.live_accounts, now)
+                self.monitor["settlement"] = correction.projection(
+                    pool, work, economic, self.tick, intervals, history, s.observed, s.high)
             if "sale" in eligible:
                 self.sale_input = damm_state.sale_amount(pool, s)
+                self.monitor["saleInputX"] = self.sale_input
                 if not self.sale_input:
                     eligible.remove("sale")
             if "buy" in eligible:
                 self.buy_input = damm_state.buy_amount(pool, s)
+                self.monitor["buyInputLamports"] = self.buy_input
                 if not self.buy_input:
                     eligible.remove("buy")
             return now, feed, eligible

@@ -166,23 +166,71 @@ theorem selection (ok : Nat → Bool) (hi : Nat) (word : hi < Q) :
       exact ⟨Nat.le_of_lt lt, valid, fun _ => adj⟩
 
 theorem min_iff (n d out : Nat) (pos : 0 < d) :
-    ceilDiv n d ≤ out ↔ n ≤ out * d := by
-  unfold ceilDiv
-  rw [Nat.div_le_iff_le_mul pos]
-  omega
+    n / d + (if n % d = 0 then 0 else 1) ≤ out ↔ n ≤ out * d := by
+  have parts := Nat.div_add_mod n d
+  rw [Nat.mul_comm] at parts
+  constructor
+  · intro le
+    have prod := Nat.mul_le_mul_right d le
+    rw [Nat.add_mul] at prod
+    have rem := Nat.mod_lt n pos
+    split at prod <;> simp only [Nat.zero_mul, Nat.one_mul] at prod <;> omega
+  · intro le
+    have bound : n / d ≤ out := (Nat.div_le_iff_le_mul pos).mpr (by omega)
+    split
+    · omega
+    · by_cases eq : n / d = out
+      · rw [eq] at parts
+        omega
+      · omega
+
+theorem minimum_law : MinimumLaw := by
+  intro p a out price
+  have den : 0 < p.scale := by
+    unfold Trade.scale feeScale
+    split <;> omega
+  dsimp only [Trade.minimum]
+  rw [min_iff _ _ _ den, Nat.mul_comm p.ratioNum a]
+  cases side : p.sale <;>
+    simp only [Trade.priceBound, Trade.ratioNum, Trade.scale, feeScale, side,
+      Bool.false_eq_true, ite_true, ite_false, Nat.mul_assoc]
+
+-- Fractional filtered values distinguish one ceiling from rounding either factor early.
+private def feeExample (sale : Bool) (fee : Nat) : Trade :=
+  { sale, reverse := false, onlyB := true, feeNumerator := fee, liq := 1_000_000 * Q,
+    root := Q, price := 1_000_300, peak := if sale then 1_000_300 else 1_300_000,
+    now := 900, got := 0 }
+
+example : (feeExample true 20_000_000).minimum 1000 = 971 ∧
+    (feeExample false 20_000_000).minimum 1000 = 970 ∧
+    (feeExample true 500_000_000).minimum 1000 = 496 ∧
+    (feeExample false 500_000_000).minimum 1001 = 496 := by decide
+
+-- B input pays before the curve. The other direction pays on output.
+example : (feeExample false 20_000_000).quote 1012 = 990 ∧
+    (feeExample true 20_000_000).quote 1012 = 989 ∧
+    ({ feeExample false 20_000_000 with onlyB := false } : Trade).quote 1012 = 989 ∧
+    ({ feeExample true 20_000_000 with price := 1_000_000 } : Trade).minimum 10_000 = 9702 := by
+  decide
+
+-- The book limits each side to 1000. At 2% plus 3,999,923 parts per billion,
+-- accept the exact measured minimum and reject one unit less or over the cap.
+private def measured (sale : Bool) (got : Nat) : Bool :=
+  let p := { feeExample sale 23_999_923 with got }
+  p.success
+    { book := ⟨1000, 24_000, 0, 0, 0, 0, 0, 0⟩, physical := 1_000_000,
+      asset := 1000, sol := 24_000, lastTick := 900, peak := p.peak, carry := 0,
+      dustX := 0, dustY := 0 }
+
+example : measured true 967 = true ∧ measured true 966 = false ∧
+    measured false 966 = true ∧ measured false 965 = false ∧
+    measured true 10_000 = false ∧ measured false 10_000 = false := by decide
 
 theorem output_bounds (p : Trade) (a out : Nat) (price : 0 < p.price)
     (pos : 0 < p.minimum a) (pass : p.minimum a ≤ out) (cap : out ≤ p.cap) :
     p.bounds a out := by
-  have den : 0 < p.scale := by unfold Trade.scale; split <;> omega
-  have h := (min_iff (p.cost a) p.scale out den).mp pass
-  refine ⟨Nat.lt_of_lt_of_le pos pass, (Nat.le_div_iff_mul_le (by decide : 0 < 100)).mp cap, ?_⟩
-  unfold Trade.cost Trade.scale at h
-  split
-  · next sale => rw [ite_eq_left sale, ite_eq_left sale] at h; exact h
-  · next buy =>
-    rw [ite_eq_right buy, ite_eq_right buy, Nat.mul_assoc a, ← Nat.mul_assoc out] at h
-    exact h
+  exact ⟨Nat.lt_of_lt_of_le pos pass, (Nat.le_div_iff_mul_le (by decide : 0 < 100)).mp cap,
+    (minimum_law p a out price).mp pass⟩
 
 theorem search_law : SearchLaw := by
   intro p b word
@@ -197,7 +245,7 @@ theorem search_law : SearchLaw := by
     have pass : p.passes (p.size b) = true := valid.resolve_left (Nat.ne_of_gt pos)
     refine ⟨pass, ?_⟩
     unfold Trade.passes at pass
-    obtain ⟨_,l,h,_,_,cap,price,_,m,_,out⟩ := of_decide_eq_true pass
+    obtain ⟨_,_,_,l,h,_,_,cap,price,_,m,_,out⟩ := of_decide_eq_true pass
     exact ⟨l, h, output_bounds p _ _ price m out cap⟩
 
 theorem window_end (b : Book) (turn : Nat) : turn < (window b turn).origin + 24 := by
@@ -230,7 +278,7 @@ theorem trade_law : TradeLaw := by
     obtain ⟨gate, _, now, _, pos, minGot, cap⟩ := of_decide_eq_true h
     have pass := (quote pos).1
     unfold Trade.passes at pass
-    obtain ⟨_,_,_,_,_,_,price,_,minPos,_,_⟩ := of_decide_eq_true pass
+    obtain ⟨_,_,_,_,_,_,_,_,price,_,minPos,_,_⟩ := of_decide_eq_true pass
     refine ⟨pos, output_bounds p _ _ price minPos minGot cap, cooldown p s done now, ?_⟩
     cases side : p.sale
     · simp only [Trade.gate, side, Bool.false_eq_true, ite_false, decide_eq_true_eq] at gate
@@ -311,6 +359,7 @@ theorem history_law : HistoryLaw := by
     exact compose _ _ _ _ _ ih (trade_accounts p _ word ih.1)
 
 theorem target : Bounty.Target := by
-  exact ⟨spot_law, decision_law, tick_law, schedule_law, search_law, trade_law, history_law⟩
+  exact ⟨spot_law, decision_law, tick_law, schedule_law, minimum_law, search_law,
+    trade_law, history_law⟩
 
 end Solution

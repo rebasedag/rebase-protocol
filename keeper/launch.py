@@ -5,7 +5,7 @@ from struct import iter_unpack, unpack_from
 
 from solders.pubkey import Pubkey
 
-from .damm_state import START, u64
+from .damm_state import START, FeeTerms
 from .protocol import inherited_position, require
 
 POOL_BPS = 9_500  # Pool share of accepted SOL, independent of the token allocation.
@@ -18,6 +18,7 @@ class Sale:
     accepted: int
     pool_quote: int
     pool_x: int
+    fees: FeeTerms
 
     def check_passive(self, pool, opening, passive):
         """Bound the original deposit, independently of trades, rebases and other LPs."""
@@ -66,13 +67,12 @@ def decode_sale(keys, raw, market_hash, last_tick):
             and raw[504:536].hex() == market_hash and raw[536:568] == bytes(mint)
             and raw[568:572] == b"mint" and raw[644:676] == bytes(mint),
             "wrong Lean protocol, mint authority or LP destination")
-    require(raw[601:606] == bytes([1, 0, 0, 0, 0]) and u64(raw, 606) == 3_000_000
-            and not any(raw[614:644]) and not any(raw[676:712]),
-            "expected unlocked Lean LP and static 30 bp DAMM fees in both tokens")
+    require(raw[601] == 1 and not any(raw[676:712]), "expected unlocked Lean DAMM LP")
+    fees = FeeTerms(*unpack_from("<BBH3Q3H2I", raw, 602))
     # Re-derive from the finalized record and compare to the manifest's prefetch.
     inherited = inherited_position(mint, Pubkey.from_bytes(raw[712:744]))
     require(all(keys.get(role) == key for role, key in inherited.items()), "wrong Lean lpKey or custody")
     # With a protocol handover Lean floors the two shares separately.
     quote = used * POOL_BPS // 10_000
     require(quote > 0, "empty Lean pool quote")
-    return Sale(opened, used, quote, pool_x)
+    return Sale(opened, used, quote, pool_x, fees)

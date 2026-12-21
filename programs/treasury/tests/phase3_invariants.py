@@ -15,6 +15,7 @@ import damm_vm as lab
 import lean_sale
 
 SOL, UNIT, DAY = 10**9, 10**6, 86_400
+FEE_DENOMINATOR = 10**9
 START, DAILY, SCALE = 100_000 * UNIT, 5_200 * UNIT, 10**18
 LOW, HIGH = 4_295_048_016, 79_226_673_521_066_979_257_578_248_091
 DEPOSIT = "user+ farm+ stake+ fee+ system"
@@ -191,8 +192,8 @@ def treasury():
     books(m)
 
     def sell(partial=False):
-        # At a 68 bp premium the 99% quote excludes a full fill here.
-        multiple = m.price() * (10_068 if partial else 10_000) // 10_000 // 19
+        # A 99 bp premium leaves too little post-fee tolerance for a full fill.
+        multiple = m.price() * (10_099 if partial else 10_000) // 10_000 // 19
         p = multiple * 19
         m.publish(p, multiple * 20, multiple * 20)
         m.call(0, lab.damm.SWAP, fail="Custom(2)")
@@ -200,6 +201,10 @@ def treasury():
         x, y = m.bal("rx"), m.bal("ry")
         s, liquidity = m.sp(), m.liq("pool")
         cap = inventory(m, liquidity)[1] // 100
+        keep = FEE_DENOMINATOR - m.pool().fee_numerator
+
+        def minimum(n):
+            return -(-(n * (p+1) * 99 * keep) // (UNIT * 100 * FEE_DENOMINATOR))
 
         def output(n):
             if m.reverse:
@@ -208,21 +213,21 @@ def treasury():
             else:
                 end = -(-s * liquidity // (liquidity + n * s))
                 gross = liquidity * (s - end) >> 128
-            return gross * 997 // 1000
+            return gross * keep // FEE_DENOMINATOR
 
         prior = m.read("book", 9)
         pending = m.read("book", 1)
-        assert (output(pending) * UNIT * 100 < pending * (p + 1) * 99) == partial
+        assert (output(pending) < minimum(pending)) == partial
         m.call(0, lab.damm.SWAP)
         proceeds = y - m.bal("ry")
         sold = m.bal("rx") - x
         assert 0 < sold == pending - m.read("book", 1) <= pending
         assert (sold < pending) == partial
         if partial:  # Rounding permits gaps, so the search promises only a local boundary.
-            assert output(sold + 1) * UNIT * 100 < (sold + 1) * (p + 1) * 99
+            assert output(sold + 1) < minimum(sold + 1)
         assert proceeds == output(sold)
         assert m.read("book", 49) == m.now
-        assert sold * (p + 1) * 99 <= proceeds * UNIT * 100 <= cap * UNIT * 100
+        assert minimum(sold) <= proceeds <= cap
         assert m.read("book", 9) == prior + proceeds == m.bal("proceeds") - 107
         assert m.bal("asset") == m.read("book", 1) + 101
         books(m)
@@ -257,12 +262,13 @@ def treasury():
         m.publish(p, h, h)
         x, y, physical = m.bal("rx"), m.bal("ry"), m.read("x", 36)
         cap = inventory(m, m.liq("pool"))[0] // 100
+        keep = FEE_DENOMINATOR - m.pool().fee_numerator
         m.call(1, buy)
         burned = x - m.bal("rx")
         spent += tranche
         available -= tranche
         assert 0 < burned == physical - m.read("x", 36) <= cap
-        assert burned * p * 100 >= tranche * UNIT * 99
+        assert burned * p * 100 * FEE_DENOMINATOR >= tranche * UNIT * 99 * keep
         assert m.bal("ry") - y == tranche
         assert m.read("book", 9) == m.bal("proceeds") - 107 == available
         assert m.bal("asset") == m.read("book", 1) + 101
@@ -289,12 +295,13 @@ def sale_depth():
     depth = cap * raw >> 64 if m.reverse else (cap << 64) // raw
     assert 0 < depth < pending
     x, y = m.bal("rx"), m.bal("ry")
+    keep = FEE_DENOMINATOR - m.pool().fee_numerator
     m.call(0, lab.damm.SWAP)
     assert m.bal("rx") - x == depth
     assert m.read("book", 1) == m.bal("asset") == pending - depth
     got = y - m.bal("ry")
     assert got == m.read("book", 9) == m.bal("proceeds")
-    assert got <= cap and got * UNIT * 100 >= depth * price * 99
+    assert got <= cap and got * UNIT * 100 * FEE_DENOMINATOR >= depth * price * 99 * keep
     books(m)
     print("PASS depth-limited sale", depth, "of", pending, "base units")
 

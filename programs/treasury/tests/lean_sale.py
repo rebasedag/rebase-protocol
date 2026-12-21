@@ -5,9 +5,13 @@ In damm_vm.Lab, load the router, set the Clock, then call
     inherited = addresses(vm, sale)
 before router preparation/adoption. Only the standalone handover test runs
 the router. Both entry points honor --quote-first for Lean Finalize.
+REBASE_FEE_CASE=lean selects the 50% -> 2% SOL-only form (X first).
+Pass fees=FeeTerms(...) to exercise other valid selections.
 See lean_sale.md for pins, fixture inputs and standalone checks.
 """
+from dataclasses import astuple
 from hashlib import sha256
+from math import isqrt
 import os
 from pathlib import Path
 from struct import pack
@@ -31,7 +35,9 @@ from solders.transaction_status import TransactionErrorInsufficientFundsForRent
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from keeper.protocol import CP, LOADER, SYSTEM, TOKEN, TOKEN_2022, WSOL, damm_pool, pda
-from programs.handover import validate_escrow_handoff
+from keeper.damm_state import FeeTerms
+from programs.handover import (FEE_LAYOUT, STATIC_FEES, announcement_fees, decode_fees,
+                               validate_escrow_handoff)
 
 TEMP = Path(os.environ["TEMP"])
 LEAN = Pubkey.from_string("9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs")
@@ -50,8 +56,36 @@ BUYERS, POOL_X = 10_000 * UNIT, 90_000 * UNIT
 SUPPLY = BUYERS + POOL_X
 ACCEPTED = 51_280_000_000
 END, DAY = 1_800_000_000, 86_400
-FEE = 3_000_000  # denominator 10**9
 QUOTE_FIRST = "--quote-first" in sys.argv
+BIN = 1_844_674_407_370_955
+
+
+def form_fees(trading, *, start=None, minutes=0, dynamic=False, sol_only=False):
+    """Mirror Lean's form after conversion of percentages to numerators over 10**9."""
+    if type(trading) is not int or not 100_000 <= trading <= 100_000_000:
+        raise ValueError("trading fee must be 0.01% to 10%")
+    params = dict(collect=int(sol_only), cliff=trading, periods=0, period=0, reduction=0,
+                  dynamic=0, filter_period=0, decay=0, dyn_reduction=0, max_volatility=0, control=0)
+    if start is not None or minutes:
+        if (type(start) is not int or type(minutes) is not int or
+                not trading < start <= 500_000_000 or not 1 <= minutes <= 1440):
+            raise ValueError("invalid anti-sniper settings")
+        params.update(cliff=start, periods=minutes, period=60, reduction=(start-trading)//minutes)
+    if dynamic:
+        # web/launch.js dynamicFeeTerms uses the entered trading fee, even
+        # when integer division leaves the last scheduled fee slightly higher.
+        volatility = ((isqrt((11500 << 128) // 10000) - (1 << 64)) // BIN) * 20_000
+        control = ((trading // 5) * 10**11 - (10**11 - 1)) // volatility**2
+        params.update(dynamic=1, filter_period=10, decay=120, dyn_reduction=5000,
+                      max_volatility=volatility, control=control)
+    return FeeTerms(**params)
+
+
+LEAN_FEES = form_fees(20_000_000, start=500_000_000, minutes=8, dynamic=True, sol_only=True)
+FEE_CASE = os.environ.get("REBASE_FEE_CASE", "legacy")
+if FEE_CASE not in ("legacy", "lean"):
+    raise ValueError("REBASE_FEE_CASE must be legacy or lean")
+DEFAULT_FEES = LEAN_FEES if FEE_CASE == "lean" else STATIC_FEES
 
 
 def _ordered(x, y):
@@ -220,12 +254,14 @@ def _send(vm, label, signers, instructions, *, table=None, error=None):
 class Sale:
     """Single-use fixture on a fresh mint. Individual stages are exposed for tests."""
 
-    def __init__(self, vm, router, mint, payer=None, *, recipient=None, contributors=BUYERS):
+    def __init__(self, vm, router, mint, payer=None, *, recipient=None, contributors=BUYERS,
+                 fees=DEFAULT_FEES):
         if not __debug__:
             raise RuntimeError("Lean fixture requires Python assertions")
         if not 0 < contributors < SUPPLY:
             raise ValueError("two positive token allocations required")
         self.buyers, self.pool_x = contributors, SUPPLY - contributors
+        self.fees = fees
         self.vm, self.router, self.x = vm, router, mint
         self.recipient, self.bump = Pubkey.find_program_address([b"mint"], router)
         if recipient is not None and recipient != self.recipient:
@@ -278,14 +314,14 @@ class Sale:
 
     def announce(self, soft, hard, *, check_rollback=False):
         vm = self.vm
-        # Pro rata, no wallet limit, unlocked NFT, both tokens, static 30 bp.
+        # Pro rata, no wallet limit, unlocked NFT.
         terms = bytearray(304)
         terms[:46] = pack("<BB5Q4B", 0, self.auth_bump, END - DAY, END, soft, hard,
                           9500, 1, 0, 4, self.bump)
         terms[46:82] = pack("<BQBQBQBQ", 1, self.buyers, 2, self.pool_x, 3, 0, 4, 0)
         terms[100:168] = bytes(self.router) + self.digest + b"mint"
         terms[197] = 1
-        terms[202:210] = pack("<Q", FEE)
+        terms[198:240] = FEE_LAYOUT.pack(*astuple(self.fees))
         terms[240:272] = bytes(self.recipient)
         ix = Instruction(LEAN, bytes(terms), [
             _sign(self.sale), _sign(self.payer), _rw(self.source), _rw(self.vault), _ro(self.x),
@@ -298,7 +334,7 @@ class Sale:
         signers = [self.launcher, self.record]
         assert validate_escrow_handoff([*prefix,ix],self.router,self.x,self.digest,
             soft=soft,hard=hard,now=vm.get_clock().unix_timestamp,
-            window=(END-DAY,END))==self.recipient
+            window=(END-DAY,END),fees=self.fees)==self.recipient
         self.check_mint(self.payer)
         if check_rollback:
             invalid = bytearray(ix.data)
@@ -317,6 +353,7 @@ class Sale:
         assert d[448:468] == pack("<QQ4B", 9500, 0, 1, 0, 4, self.bump)
         assert d[472:568] == bytes(self.router) + self.digest + bytes(self.recipient)
         assert d[568:600] == b"mint".ljust(32, b"\0") and d[600:708] == terms[196:]
+        assert decode_fees(d[602:644]) == announcement_fees(ix) == self.fees
         assert _amount(vm, self.source) == 0 and _amount(vm, self.vault) == SUPPLY
         self.check_mint(self.auth)
 
@@ -386,6 +423,7 @@ class Sale:
             return
         d = self.state()
         assert d[11] == 2 and d[272:288] == pack("<QQ", accepted, END)
+        assert d[600:708] == self.announcement.data[196:304]
         assert addresses(vm, self.sale) == dict(keys, sale=self.sale, liquidity=liq, sqrt_price=sqrt)
         fee = accepted // 20
         remainder = accepted - pool_y - fee
@@ -401,12 +439,20 @@ class Sale:
         vm = self.vm
         pool = _data(vm, keys["pool"], CP, 1112)
         assert pool[:8] == bytes.fromhex("f19a6d0411b16dbc")
-        assert _number(pool, 8) == FEE and not any(pool[16:48]) and not any(pool[54:152])
+        # CP stores a padded linear scheduler, followed by dynamic parameters
+        # in a different field order. Runtime volatility starts at zero.
+        f = self.fees
+        assert pool[8:48] == pack("<Q6xHQQ8x", f.cliff, f.periods, f.period, f.reduction)
+        assert pool[54:56] == bytes(2)
+        assert pool[56:152] == pack("<B7xII4H8xQ56x", f.dynamic, f.max_volatility,
+                                    f.control, f.dynamic, f.filter_period, f.decay,
+                                    f.dyn_reduction, BIN * f.dynamic)
+        assert not (f.collect and QUOTE_FIRST)
         bindings = _ordered(self.x, WSOL) + _ordered(keys["rx"], keys["ry"])
         assert pool[168:296] == b"".join(map(bytes, bindings))
         assert _number(pool, 152, 16) == _number(pool, 456, 16) == sqrt
         assert _number(pool, 424, 16) == LOW and _number(pool, 440, 16) == HIGH
-        assert _number(pool, 472) == END and pool[480:487] == bytes([1, 0, 0, 0, 0, 1, 1])
+        assert _number(pool, 472) == END and pool[480:487] == bytes([1, 0, 0, 0, f.collect, 1, 1])
         assert _number(pool, 360, 16) == liq > 0 and not any(pool[552:568])
         assert pool[680:697] == pack("<QQB", *_ordered(self.pool_x, pool_y), 1)
         x, y = _inventory(liq, sqrt)
@@ -494,7 +540,7 @@ class Sale:
 
 
 def launch(vm, router, mint, payer=None, *, accepted=ACCEPTED, recipient=None, buyer=None,
-           contributors=BUYERS):
+           contributors=BUYERS, fees=DEFAULT_FEES):
     """Return the launch Pubkey after Finalize and claims. Caps are local test inputs.
 
     Pass an already loaded router, the X mint pubkey and optionally a funded
@@ -505,7 +551,9 @@ def launch(vm, router, mint, payer=None, *, accepted=ACCEPTED, recipient=None, b
     """
     if accepted < 10_000_000:
         raise ValueError("minimum request is 0.01 SOL")
-    s = Sale(vm, router, mint, payer, recipient=recipient, contributors=contributors)
+    if QUOTE_FIRST and fees.collect:
+        raise ValueError("Lean SOL-only fees require X/wSOL (omit --quote-first)")
+    s = Sale(vm, router, mint, payer, recipient=recipient, contributors=contributors, fees=fees)
     s.announce(accepted // 2, accepted * 2)
     s.clock(END - DAY)
     # Use one receipt for odd totals to avoid stranding a base unit in claim floors.
@@ -528,28 +576,16 @@ def launch(vm, router, mint, payer=None, *, accepted=ACCEPTED, recipient=None, b
 
 def _fixture():
     """Load the same local router and clock as Lab without running its constructor."""
+    import damm_vm as lab
+
     vm = LiteSVM().with_transaction_history(0)
     c = vm.get_clock()
     c.slot, c.unix_timestamp = 500_000_000, END
-    if "--bound" in sys.argv:
-        from programs.bindings import keys_for_build
-        keys = keys_for_build((Path(__file__).resolve().parents[3]/'.local'/'addresses.json').read_bytes())
-        router,x=keys['ROUTER'],keys['X']
-        filename="rebase-bound-treasury.so"
-        c.epoch=1100
-    elif "--rehearse" in sys.argv:
-        from programs.bindings import dummy_keys
-        roles = dummy_keys()
-        router, x = roles["market"], roles["x"]
-        filename = "rebase-rehearsal-treasury.so"
+    if lab.REHEARSAL:
         c.epoch = 1100
-    else:
-        router = pda(SYSTEM, b"bungeefi-treasury-lab")
-        x = Pubkey.from_bytes(bytes([73]) * 32)
-        filename = "rebase-damm-v2.so"
     vm.set_clock(c)
-    vm.add_program_from_file(router, str(TEMP / filename))
-    return vm, router, x
+    vm.add_program_from_file(lab.MARKET, str(TEMP / lab.router_file))
+    return vm, lab.MARKET, lab.X
 
 
 def _success():

@@ -1,4 +1,8 @@
-"""Integrated DAMM v2 v5 SBF tests. All accounts are disposable, in LiteSVM only."""
+"""Integrated DAMM v2 v5 SBF tests. All accounts are disposable, in LiteSVM only.
+
+With --bound, REBASE_VM_DIR selects a local market.so and observer.so pair.
+REBASE_FEE_CASE=lean selects Lean's SOL-only, dynamic 50% to 2% schedule.
+"""
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -15,6 +19,7 @@ from solders.transaction_metadata import FailedTransactionMetadata
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from keeper import damm
+from keeper.damm_state import decode_pool, swap_quote
 from keeper.protocol import CP, TOKEN, TOKEN_2022, SYSTEM, pda
 from programs.handover import setup_instruction
 
@@ -40,13 +45,16 @@ if REHEARSAL:
     sys.path.insert(0,str(ROOT/'programs'))
     from bindings import dummy_keys, keys_for_build
     if BOUND:
-        binding = keys_for_build((ROOT/'.local'/'addresses.json').read_bytes())
+        binding = keys_for_build((ROOT/'config'/'mainnet.json').read_bytes())
         MARKET, READER, X, FEE = (binding[k] for k in ('ROUTER','OBSERVER','X','FEE_WALLET'))
     else:
         roles=dummy_keys()
         MARKET, READER, X, FEE = (roles[k] for k in ('market','observer','x','fee_wallet'))
     prefix = 'rebase-bound-' if BOUND else 'rebase-rehearsal-'
     router_file, observer_file = prefix+'treasury.so', prefix+'observation.so'
+    if BOUND and os.environ.get('REBASE_VM_DIR'):
+        pair = Path(os.environ['REBASE_VM_DIR']).resolve(strict=True)
+        router_file, observer_file = str(pair/'market.so'), str(pair/'observer.so')
 
 def u(n, size=8):
     return n.to_bytes(size, 'little')
@@ -60,7 +68,7 @@ def pinned(name, digest):
 
 class Lab:
     def __init__(self, quiet=False, *, accepted=51_280_000_000, pre_adopt=None, claimed=False,
-                 contributors=None):
+                 contributors=None, fees=None):
         self.quiet=quiet
         self.counts={}
         self.compute={}
@@ -71,14 +79,16 @@ class Lab:
         vm.add_program_from_file(MARKET,str(TEMP/router_file))
         if contributors is None:
             contributors = lean_sale.BUYERS
+        self.fees = lean_sale.DEFAULT_FEES if fees is None else fees
         sale = lean_sale.launch(vm, MARKET, X, accepted=accepted, contributors=contributors,
-                                buyer=self.user if claimed else None)
+                                buyer=self.user if claimed else None, fees=self.fees)
         received = lean_sale.addresses(vm,sale)
         self.reverse = lean_sale.QUOTE_FIRST
         k = self.k = damm.addresses(MARKET, READER, X, self.payer.pubkey(), sale, received['passive'])
         k2 = self.keys = dict(k, user=user, fee=FEE, stake=pda(MARKET,b'stake',user),
                             ux=pda(ATA,user,TOKEN,X),uy=pda(ATA,user,TOKEN,k['y']),t22=TOKEN_2022)
         self.clock(0)
+        assert self.pool().fees == self.fees
         for role in ['user','payer','lp','fee']:
             vm.set_account(k2[role],Account(50*SOL,b'',SYSTEM))
         setup='payer+ tick+ book+ farm+ working-x+ working-y+ asset+ proceeds+ x+ y mint token system'
@@ -136,6 +146,7 @@ class Lab:
         return int.from_bytes(self.vm.get_account(self.keys[role]).data[offset:offset+n],'little')
 
     def sp(self):return self.read('pool',456,16)
+    def pool(self):return decode_pool(self.k,self.vm.get_account(self.k['pool']).data,self.now)
     def price(self):return Q**2*UNIT//self.sp()**2 if self.reverse else self.sp()**2*UNIT//Q**2
     def bal(self,role):return self.read(role,64)
     def liq(self,role):return self.read(role,360 if role=='pool' else 152,16)
@@ -185,12 +196,16 @@ class Lab:
 
     def trade(self,amount,sell=False):
         src,dst=('ux','uy') if sell else ('uy','ux')
+        prior, received = self.bal(src), self.bal(dst)
+        root, output = swap_quote(self.pool(), sell, amount)
         roles=['pool_authority','pool+',src+'+',dst+'+','rx+','ry+','x','y','user','token','token','cp','event','cp']
         if self.reverse:
             roles[4:8]=['ry+','rx+','y','x']
         data=bytes([65,75,63,76,235,91,91,136])+u(amount)+u(1)+bytes(1)
         ix=Instruction(CP,data,[AccountMeta(self.keys[r.rstrip('+')],r=='user',r.endswith('+')) for r in roles])
         self.submit(ix,'sell' if sell else 'buy')
+        assert self.sp() == root and prior - self.bal(src) == amount
+        assert self.bal(dst) - received == output > 0
 
 
     def observe(self,first=False):
@@ -381,6 +396,7 @@ def launch_checks():
         for role,offset in [('launch',11),('launch',16),('launch',224),('launch',232),
                             ('launch',240),('launch',456),('launch',448),('launch',320),
                             ('launch',464),('launch',472),('launch',536),('launch',601),
+                            *(('launch',i) for i in (602,603,604,606,614,622,630,632,634,636,640)),
                             ('launch',644),('launch',712),('passiveNFTAccount',32),
                             ('passivePosition',184),('pool',480),('pool',424)]:
             key=m.k[role]
@@ -429,9 +445,40 @@ def launch_checks():
     print('PASS flexible splits, odd lamports, mint before first secondary trade, recovery')
 
 
+def fee_variants():
+    """Real Announce -> Finalize -> adoption, swaps and settlement with non-default terms."""
+    from dataclasses import replace
+    from lean_sale import LEAN_FEES, QUOTE_FIRST, form_fees
+
+    variants = [
+        form_fees(100_000), form_fees(100_000_000),
+        form_fees(2_123_456, sol_only=not QUOTE_FIRST),
+        form_fees(5_000_000, start=500_000_000, minutes=1440),
+        form_fees(3_000_000, start=50_000_000, minutes=3, dynamic=True),
+        form_fees(20_000_000, dynamic=True),
+        # Wire-level settings can differ from the form's recommended values.
+        replace(LEAN_FEES, collect=0, period=7, filter_period=17, decay=83,
+                dyn_reduction=4800, control=752, max_volatility=12_222_222),
+    ]
+    for fees in variants:
+        m = Lab(quiet=True, claimed=True, fees=fees)
+        m.trade(SOL)
+        m.trade(100 * UNIT, sell=True)
+        m.clock(120)
+        price = m.price()
+        m.publish(price, price, price)
+        m.settle(START * 120 // 21_600_000)
+        assert m.pool().fees == fees
+    print('PASS', len(variants), 'additional flat, scheduled and dynamic Lean DAMM launches')
+
+
 if __name__=='__main__':
+    from lean_sale import FEE_CASE
+
     guards()
     shared()
     launch_checks()
     floor()
     filtered()
+    if FEE_CASE == 'lean':
+        fee_variants()

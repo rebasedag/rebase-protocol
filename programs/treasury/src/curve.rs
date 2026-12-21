@@ -1,7 +1,8 @@
 //! Integer-only concentrated DAMM v2 math. L and sqrt(price) use Q64.64.
-//! This pool is pinned to a 30 bp output fee, no scheduler or dynamic fees.
+//! The native swap direction determines whether the venue charges input or output.
 //! No price, swap size or LP share count is supplied by the transaction.
 use super::*;
+use venue_fees::{Fees, SCALE};
 pub const LOW: u128 = 4_295_048_016;
 pub const HIGH: u128 = 79226673521066979257578248091;
 const MASK: u128 = u64::MAX as u128;
@@ -125,6 +126,7 @@ pub fn supported(x: u64, y: u64, s: u128) -> Result<u128, E> {
 pub struct Pool {
     pub l: u128,
     pub s: u128,
+    pub fees: Fees,
 }
 impl Pool {
     pub fn depth(&self, sale: bool) -> Result<(u64, u64), E> {
@@ -150,7 +152,14 @@ impl Pool {
     // Native A/B order. The same exact-in math serves treasury trades and LP swaps.
     #[inline(never)]
     pub(crate) fn swap_output(self, sell: bool, n: u64) -> Result<(u128, u64), E> {
-        let Self { l, s } = self;
+        let Self { l, s, fees } = self;
+        // DAMM rounds the fee up. Keep the full input in the inventory
+        // accounting, even when the curve only receives the net amount.
+        let net = |raw: u64| {
+            narrow(u128::from(raw) * u128::from(SCALE - fees.numerator) / u128::from(SCALE))
+        };
+        let on_input = fees.only_b && !sell;
+        let n = if on_input { net(n)? } else { n };
         let (price, gross) = if sell {
             let p = sell_price(l, s, n)?;
             (p, y_between(l, p, s)?)
@@ -159,7 +168,7 @@ impl Pool {
             (p, x_between(l, s, p)?)
         };
         require((LOW..=HIGH).contains(&price), E::Custom(23))?;
-        let output = narrow((gross as u128) * 997 / 1000)?;
+        let output = if on_input { gross } else { net(gross)? };
         Ok((price, output))
     }
     #[inline(never)]
@@ -192,7 +201,7 @@ impl Pool {
     // Rebalance until both legs support the same deposit. Compare neighbours
     // at the crossing, rounding toward the smaller swap on a tie.
     pub fn solve(self, x: u64, y: u64, sell: bool) -> Result<Plan, E> {
-        let Self { l, s } = self;
+        let Self { l, s, .. } = self;
         require(l > 0 && (LOW..=HIGH).contains(&s), E::Custom(23))?;
         let available = if sell {
             // The full-range distance to the floor can exceed u64 even
@@ -200,6 +209,14 @@ impl Pool {
             x_between(l, LOW, s).unwrap_or(u64::MAX)
         } else {
             y_between(l, s, HIGH).unwrap_or(u64::MAX)
+        };
+        // A B-to-A quote in OnlyB mode pays the fee before entering the curve.
+        let available = if self.fees.only_b && !sell {
+            (u128::from(available) * u128::from(SCALE))
+                .div_ceil(u128::from(SCALE - self.fees.numerator))
+                .min(u128::from(u64::MAX)) as u64
+        } else {
+            available
         };
         let mut hi = available.min(if sell { x } else { y });
         let mut lo = 0;
@@ -302,6 +319,10 @@ mod tests {
         let pool = Pool {
             l: 112_000_000 << 64,
             s: 2048 << 64,
+            fees: Fees {
+                numerator: 3_000_000,
+                only_b: false,
+            },
         };
         let x = 20_000_000_000_000_000u64;
         assert!(u128::from(x / 2).checked_mul(pool.s).is_none());
@@ -318,6 +339,10 @@ mod tests {
         let p = Pool {
             l: LOW * 1_000_000,
             s: LOW,
+            fees: Fees {
+                numerator: 3_000_000,
+                only_b: false,
+            },
         }
         .solve(50_000, 0, true)
         .unwrap();

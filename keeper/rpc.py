@@ -76,10 +76,11 @@ class RPC:
         require("result" in reply, f"{method} missing result")
         return reply["result"]
 
-    def accounts(self, keys):
+    def accounts(self, keys, *, commitment=COMMITMENT):
+        require(commitment in ("confirmed", "finalized"), "unsupported snapshot commitment")
         require(self.call("getGenesisHash") == GENESIS, "wrong genesis hash")
         names = list(keys)
-        options = {"commitment": COMMITMENT, "encoding": "base64"}
+        options = {"commitment": commitment, "encoding": "base64"}
         if self.last_snapshot:
             options["minContextSlot"] = self.last_snapshot
         slot, accounts = context(self.call(
@@ -147,8 +148,9 @@ class RPC:
             wire = base64.b64encode(raw).decode("ascii")
             slot, units = self.simulate(wire, slot, action)
             require(units <= limit, "simulation exceeded compute limit")
-            # A small tick at the lower bound can become a full rebalance before execution.
-            if attempt == 0 and not (abi == V5 and action == "reprice"):
+            # Spot can move after simulation. Both treasury swaps and rebalances
+            # can take a different execution path in the next bank.
+            if attempt == 0 and (abi != V5 or action == "observe"):
                 limit = min(ceiling, (units * 120 + 99) // 100)
         height = self.call("getBlockHeight", {"commitment": COMMITMENT, "minContextSlot": slot})
         require(number(height) and height < expiry, "expired or invalid block height")

@@ -4,8 +4,8 @@ from struct import pack, unpack_from
 from solders.account import Account
 
 from damm_vm import Lab, SOL, UNIT
-from phase3_invariants import books, data, spl
-from keeper.damm_state import buy_amount, decode_pool, observation_due, swap_output
+from phase3_invariants import FEE_DENOMINATOR, books, data, spl
+from keeper.damm_state import buy_amount, min_receive, observation_due, swap_output
 from keeper.protocol import Snapshot
 from keeper.rates import decode_feed
 
@@ -25,7 +25,8 @@ def publish(m, price):
 def buy(m, pool, state, amount):
     assert "buy" in state.eligible() and buy_amount(pool, state) == amount
     output = swap_output(pool, False, amount)
-    assert amount * UNIT * 99 <= output * state.price * 100
+    keep = FEE_DENOMINATOR - pool.fee_numerator
+    assert amount * UNIT * 99 * keep <= output * state.price * 100 * FEE_DENOMINATOR
     assert output <= pool.inventory()[0] // 100
     x, y, supply = m.bal("rx"), m.bal("ry"), m.read("x", 36)
     m.keeper("buy")
@@ -48,7 +49,7 @@ def main():
     raw = book.data[:9] + pack("<Q", BUDGET) + book.data[17:]
     m.vm.set_account(m.k["book"], Account(book.lamports, raw, book.owner))
     m.clock(901)
-    pool = decode_pool(m.k, data(m, "pool"), m.now)
+    pool = m.pool()
     assert pool.quote_first == m.reverse and pool.spot == 31_666
     assert pool.depth(False) == (28_500_000, 899_999_999)
     # Lab checks rollback on failure. A miss must leave this slot available.
@@ -56,13 +57,18 @@ def main():
     assert "buy" in miss.eligible() and buy_amount(pool, miss) == 0
     m.keeper("buy", fail="Custom(4)")
 
-    state = publish(m, pool.spot)
-    assert swap_output(pool, False, SLICE) == 780_260_867
-    assert 780_260_867 * state.price * 100 < SLICE * UNIT * 99
-    assert swap_output(pool, False, 20_000_000) == 625_296_165
-    assert 625_296_165 * state.price * 100 >= 20_000_000 * UNIT * 99
-    assert swap_output(pool, False, 20_091_083) == 628_123_924
-    buy(m, pool, state, 20_091_083)
+    # A reference 30 bp below spot makes the post-fee minimum bind before
+    # the full tranche. OnlyB removes fees from the input before moving price.
+    state = publish(m, 31_571)
+    if m.fees.collect:
+        full, small, partial, got = 767_089_927, 614_719_820, 20_500_900, 630_007_707
+    else:
+        full, small, partial, got = 780_260_867, 625_296_165, 20_090_902, 628_118_305
+    assert swap_output(pool, False, SLICE) == full < min_receive(pool, False, SLICE, state.price)
+    assert swap_output(pool, False, 20_000_000) == small >= min_receive(pool, False, 20_000_000, state.price)
+    assert swap_output(pool, False, partial) == got
+    assert swap_output(pool, False, partial+1) < min_receive(pool, False, partial+1, state.price)
+    buy(m, pool, state, partial)
     origin = m.now // 900
     assert m.read("book", 17) == origin
     m.keeper("buy", fail="Custom(3)")
@@ -73,7 +79,7 @@ def main():
     assert "buy" not in publish(m, 32_500).eligible()
     m.keeper("buy", fail="Custom(3)")
     m.clock(1801)
-    buy(m, decode_pool(m.k, data(m, "pool"), m.now), publish(m, 32_500), SLICE)
+    buy(m, m.pool(), publish(m, 32_500), SLICE)
     assert m.read("book", 17) == origin
     print("PASS adaptive buy", "wSOL first" if m.reverse else "X first", m.compute["buy"], "CU")
 

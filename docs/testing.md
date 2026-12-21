@@ -84,7 +84,7 @@ python -B programs/treasury/tests/damm_vm.py --rehearse --quote-first
 Run the [offline builder](../programs/release/build_sbf.py) from the repository root on x86-64 Linux or WSL. Use Python 3.11+, a host linker, an executable `/tmp`, the pinned v1.57 tools at `~/.cache/solana/v1.57/platform-tools` and the locked archives and sparse index in `~/.cargo/registry`. The worker uses only the Python standard library. The first command uses the keeper test dependencies to verify the [account map](../config/accounts.json) against the [mainnet inputs](../config/mainnet.json).
 
 ```sh
-review=review-v5-r3
+review=review-lean-fees
 python -B -m unittest keeper.test_mainnet &&
 python3 -I -B programs/release/build_sbf.py "$review" --published
 ```
@@ -95,11 +95,13 @@ After stripping each ELF, the builder checks for sBPF v3 and zero-fills unused s
 
 ### Expected build outputs
 
+The candidate below has separate hashes from the [deployed release](../config/deployment.json). An upgrade can change the trailing allocation. Always verify the complete finalized payload before setting handover hashes.
+
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `market.so` | 219,256 | `0d9e60b0fd274103ddc92303f8ebec9f0e266ab1758f330c456a8b3a68b93fec` |
-| `observer.so` | 84,368 | `28ba4f391a6f42c8a793bbcd30a0e32a8c112b8343167d80cc523e189d842e62` |
-| `build.json` | 4,898 | `b325b248220d663bf3f5e1f951ceb53bd8a3d5fae2f6214525988cb6b4c8b734` |
+| `market.so` | 231,864 | `31b44792676757b718ce5644d5a30668eb42a3750eda071477617e6f80a0eebd` |
+| `observer.so` | 86,272 | `338ef6e187810049f900152f74c9cc3ee844c8960b7062fb222a531d58606648` |
+| `build.json` | 5,120 | `4cb8523574f7b58340ca3bb338c9b62ef1b20cf0fdb5c8a0599458f6bd1ceed3` |
 
 `build.json` records the seven address bindings, recipe, tool and source hashes, and both payload hashes. For an on-chain comparison, hash the full ProgramData payload starting at byte 45. Check the [deployment record](../config/deployment.json) for the latest recorded status. The table describes the build outputs only.
 
@@ -114,22 +116,35 @@ test -n "$run"
 (cd "$run" && wc -c market.so observer.so build.json && sha256sum market.so observer.so build.json)
 ```
 
-Run both token orders against those exact payloads.
+Run both token orders with output fees. Lean requires wSOL in the second position for SOL-only collection.
 
 ```sh
 cp "$run/market.so" "$TEMP/rebase-bound-treasury.so"
 cp "$run/observer.so" "$TEMP/rebase-bound-observation.so"
-for suite in lean_sale handover_checks damm_vm phase3_invariants adaptive_buy price_continuity; do
+for suite in lean_sale handover_checks damm_vm phase3_invariants adaptive_buy price_continuity lp_fees; do
   python -B "programs/treasury/tests/$suite.py" --bound
   python -B "programs/treasury/tests/$suite.py" --bound --quote-first
 done
 ```
 
+Repeat the bound checks with the SOL-only example and exercise twelve other combinations.
+
+```sh
+for suite in lean_sale handover_checks damm_vm phase3_invariants adaptive_buy price_continuity lp_fees; do
+  REBASE_FEE_CASE=lean python -B "programs/treasury/tests/$suite.py" --bound
+done
+python -B programs/treasury/tests/fee_matrix.py --bound
+python -B programs/treasury/tests/fee_matrix.py --bound --quote-first
+python -B programs/treasury/tests/launch_matrix.py --bound
+```
+
+The [launch matrix](../programs/treasury/tests/launch_matrix.py) exercises four allocations at 40 SOL, each with no trade, a buy, a sale or both trades before adoption. The example uses a 2% trading fee, 50% starting fee, eight-minute linear reduction, dynamic fees and wSOL-only claims. It is a test input. Production obtains the values from the launch record and DAMM pool. The observer takes 15 minutes to warm up. A separate stress case injects a publication during the first eight minutes to test high-fee quotes. The [matrix](../programs/treasury/tests/fee_matrix.py) also uses real observations with longer schedules still active.
+
 The [keeper manifest](../keeper/README.md#release-contract) separately identifies the finalized launch accounts and the hashes of deployed programs.
 
 ## Lean model proofs
 
-The [router upgrade](https://explorer.solana.com/tx/5XnSvjsBdnztU2sCYc4TRkmDLRtD1NZDwhyMBRz5thChkyqDLBXtXnGGKhMzbjihSc3FRqZPYVFjbLovdyJkGBqL) replaced the fixed allocation check. Both executables were rebuilt twice from this public source tree and matched the finalized mainnet payloads. The observer was unchanged. The following signed receipts correspond to the hashes in the [deployment record](../config/deployment.json).
+The [router upgrade](https://explorer.solana.com/tx/5XnSvjsBdnztU2sCYc4TRkmDLRtD1NZDwhyMBRz5thChkyqDLBXtXnGGKhMzbjihSc3FRqZPYVFjbLovdyJkGBqL) replaced the fixed allocation check. Both executables were rebuilt twice from the [previous release](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567) and matched its finalized mainnet payloads. The observer was unchanged. The following signed receipts correspond to the hashes in the [deployment record](../config/deployment.json). They do not cover the new candidate or the revised fee-adjusted minimum.
 
 | Lean Client receipt | Statements, solutions and assumptions |
 | --- | --- |

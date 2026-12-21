@@ -134,11 +134,22 @@ fn fair_launch_pool_checks() {
         bad[152..168].copy_from_slice(&initial.to_le_bytes());
         assert_eq!(sample(&mut bad), Err(MARKET));
     }
-    for offset in (0..48)
+    // Fees affect execution, never the sampled marginal price.
+    for fee in [100_000u64, 20_000_000, 100_000_000] {
+        let mut other = d;
+        other[8..16].copy_from_slice(&fee.to_le_bytes());
+        other[484] = 1;
+        assert_eq!(sample(&mut other), Ok(Head { at: NOW, price: 1 }));
+        other[484] = 2;
+        assert_eq!(sample(&mut other), Err(MARKET));
+    }
+    for offset in (0..8)
+        .chain(16..48)
         .chain(54..152)
         .chain(168..296)
         .chain(424..456)
-        .chain(480..487)
+        .chain(480..484)
+        .chain(485..487)
         .chain([360, 696])
     {
         let mut bad = d;

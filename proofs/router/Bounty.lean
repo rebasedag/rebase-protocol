@@ -162,11 +162,15 @@ def TickLaw : Prop :=
         n.asset = s.asset + (t.amount + s.carry) / 10 ∧
         n.carry = (t.amount + s.carry) % 10 ∧ t.sale s ≤ t.amount)
 
--- Treasury trades. The quote is in native A/B order. The minimum always
--- uses lamports per whole X and the measured output has its own checks.
+-- The decoded DAMM fee is fixed for one search and its measured fill.
+-- The price is always lamports per whole X, regardless of native A/B order.
+def feeScale : Nat := 1_000_000_000
+
 structure Trade where
   sale : Bool
   reverse : Bool
+  onlyB : Bool
+  feeNumerator : Nat
   liq : Nat
   root : Nat
   price : Nat
@@ -212,28 +216,48 @@ def depth (p : Trade) :=
   let raw := p.root * p.root / Q
   if p.inputA then p.cap * Q / raw else p.cap * raw / Q
 
+def onInput (p : Trade) := p.onlyB && !p.inputA
+def net (p : Trade) (n : Nat) := n * (feeScale - p.feeNumerator) / feeScale
+
 def nextRoot (p : Trade) (a : Nat) :=
-  if p.inputA then ceilDiv (p.root * p.liq) (p.liq + a * p.root)
-  else p.root + a * W / p.liq
+  let n := if p.onInput then p.net a else a
+  if p.inputA then ceilDiv (p.root * p.liq) (p.liq + n * p.root)
+  else p.root + n * W / p.liq
 
 def gross (p : Trade) (a : Nat) :=
   let r := p.nextRoot a
   if p.inputA then p.liq * (p.root - r) / W else p.liq * (r - p.root) / r / p.root
 
-def quote (p : Trade) (a : Nat) := p.gross a * 997 / 1000
-def cost (p : Trade) (a : Nat) := a * (if p.sale then p.price else 1_000_000) * 99
-def scale (p : Trade) := (if p.sale then 1_000_000 else p.price) * 100
-def minimum (p : Trade) (a : Nat) := ceilDiv (p.cost a) p.scale
+def quote (p : Trade) (a : Nat) := if p.onInput then p.gross a else p.net (p.gross a)
+
+-- Venue::ratio and Venue::at_least use the full debit a, even for B input.
+-- Keep the filtered conversion exact until the single quotient/remainder step.
+def ratioNum (p : Trade) :=
+  (if p.sale then p.price else 1_000_000) * 99 * (feeScale - p.feeNumerator)
+def scale (p : Trade) := (if p.sale then 1_000_000 else p.price) * 100 * feeScale
+def minimum (p : Trade) (a : Nat) :=
+  let n := p.ratioNum * a
+  n / p.scale + if n % p.scale = 0 then 0 else 1
+
+-- The ratio limbs fit u128. The wide dividend's high limb must be below the divisor.
+def fits (p : Trade) (a : Nat) : Bool :=
+  decide (p.ratioNum < W ∧ p.scale < W ∧ p.ratioNum * a < W * p.scale)
 
 def passes (p : Trade) (a : Nat) : Bool :=
-  decide (0 < a ∧ low ≤ p.nextRoot a ∧ p.nextRoot a ≤ high ∧ p.gross a < Q ∧
-    0 < p.quote a ∧ p.quote a ≤ p.cap ∧ 0 < p.price ∧ p.cost a < W ∧
+  decide (p.feeNumerator ≤ 990_000_000 ∧ (p.onlyB = false ∨ p.reverse = false) ∧
+    0 < a ∧ low ≤ p.nextRoot a ∧ p.nextRoot a ≤ high ∧ p.gross a < Q ∧
+    0 < p.quote a ∧ p.quote a ≤ p.cap ∧ 0 < p.price ∧ p.fits a = true ∧
     0 < p.minimum a ∧ p.minimum a < Q ∧ p.minimum a ≤ p.quote a)
 
+-- Independent, division-free statement of 99% of the filtered value after fees.
+def priceBound (p : Trade) (a out : Nat) : Prop :=
+  if p.sale then
+    a * p.price * 99 * (1_000_000_000 - p.feeNumerator) ≤ out * 1_000_000 * 100 * 1_000_000_000
+  else
+    a * 1_000_000 * 99 * (1_000_000_000 - p.feeNumerator) ≤ out * p.price * 100 * 1_000_000_000
+
 def bounds (p : Trade) (a out : Nat) : Prop :=
-  0 < out ∧ out * 100 ≤ p.available ∧
-    (if p.sale then a * p.price * 99 ≤ out * 100_000_000
-     else a * 99_000_000 ≤ out * p.price * 100)
+  0 < out ∧ out * 100 ≤ p.available ∧ p.priceBound a out
 
 def turn (p : Trade) := p.now / 900
 def limit (p : Trade) (b : Book) :=
@@ -286,6 +310,10 @@ def commit (p : Trade) (s : State) : State :=
   else s
 
 end Trade
+
+def MinimumLaw : Prop :=
+  ∀ (p : Trade) (a out : Nat), 0 < p.price →
+    (p.minimum a ≤ out ↔ p.priceBound a out)
 
 def SearchLaw : Prop :=
   ∀ (p : Trade) (b : Book), p.limit b < Q →
@@ -365,6 +393,6 @@ def HistoryLaw : Prop :=
   ∀ s n f, History s n f → covered s → accounts s n f
 
 def Target : Prop :=
-  SpotLaw ∧ DecisionLaw ∧ TickLaw ∧ ScheduleLaw ∧ SearchLaw ∧ TradeLaw ∧ HistoryLaw
+  SpotLaw ∧ DecisionLaw ∧ TickLaw ∧ ScheduleLaw ∧ MinimumLaw ∧ SearchLaw ∧ TradeLaw ∧ HistoryLaw
 
 end Bounty
