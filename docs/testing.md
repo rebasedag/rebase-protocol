@@ -144,14 +144,14 @@ The [keeper manifest](../keeper/README.md#release-contract) separately identifie
 
 ## Lean model proofs
 
-The [router upgrade](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) introduced variable fees. The previous model receipts below apply only to the [earlier deployment](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567). New receipts are pending.
+The [router](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) and [observer](https://explorer.solana.com/tx/EXWAQYDkn6YqWq1uWzjHmGW79KeCGYHT37mMoNk95frwGvbhNvtdhaZf7rLRemTBKsBrXcux9USprLdLD1vwmMP) were upgraded with both authorities retained. Lean Client matched each attached payload to its mainnet program. The packages use the [public sources](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a) with the observer padded to its on-chain allocation. The current builder applies that padding automatically.
 
 | Lean Client receipt | Statements, solutions and assumptions |
 | --- | --- |
-| [Observer](https://leanclient.app/proofs/d4a6ad16b50383008636ce23db04d98213a27ad5ee4e263a5d7acb7713e9c723) | [Price conversion, time-weighted median and ATH confirmation](../proofs/observer/README.md) |
-| [Rates](https://leanclient.app/proofs/353fc9d1413bc1c78c69be8a39507e47dd9163fdd53df53e264962631bc1ef59) | [Expansion, contraction, elapsed time and rounding](../proofs/rates/README.md) |
-| [Settlement and treasury](https://leanclient.app/proofs/2d6ce2c972956797a5b5beb47da6990fdceecbf8d9eb1888274a41d9e1458fc7) | [Price checks, skipped settlements, inventory, sales and buybacks](../proofs/router/README.md) |
-| [Farm and handover](https://leanclient.app/proofs/710b02b57f9406e4fbcf2d2809d2f0af904f0e1169c363fbf395e10692bd89f5) | [Flexible allocations, original LP handover, accrual and withdrawals](../proofs/farm/README.md) |
+| [Observer](https://leanclient.app/proofs/6dda65e7af11f17ecc4a7d5c77422d16bad445d09c58ff5ab015e2c56c1f4635) | [Price conversion, time-weighted median and ATH confirmation](../proofs/observer/README.md) |
+| [Rates](https://leanclient.app/proofs/2bfc90ee016438762383f08e9cd5c801d2c556d609e6d6f4df07596574f4997f) | [Expansion, contraction, elapsed time and rounding](../proofs/rates/README.md) |
+| [Settlement and treasury](https://leanclient.app/proofs/bf153d2d63757a933aaa00c32fe82acfce4193d06bfe41bb75c6d1288e50bdca) | [Price checks, skipped settlements, inventory, sales and buybacks](../proofs/router/README.md) |
+| [Farm and handover](https://leanclient.app/proofs/54213d851d0f1af9c178c24c033fb54014feb36127a1b575e6920dc7ccc357fb) | [Flexible allocations, original LP handover, accrual and withdrawals](../proofs/farm/README.md) |
 
 Recheck using Lean 4.36.0 with the standard library from the repository root.
 

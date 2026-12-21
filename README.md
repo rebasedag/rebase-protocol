@@ -64,7 +64,7 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1`. The [bui
 
 The [offline builder](docs/testing.md#reproduce-the-mainnet-binaries) pins the compiler and builds both programs twice. The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
 
-Lean Directory lists the [router](https://leanclient.app/p/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya/mainnet-beta) and [observer](https://leanclient.app/p/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs/mainnet-beta). The [four earlier model proofs](docs/testing.md#lean-model-proofs) cover pricing, rates, settlement, treasury accounting, flexible launch allocations and farming. The previous receipts cover earlier program hashes. Checks for this release are in progress.
+Lean Directory lists the [router](https://leanclient.app/p/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya/mainnet-beta) and [observer](https://leanclient.app/p/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs/mainnet-beta). The [four accepted model proofs](docs/testing.md#lean-model-proofs) cover pricing, rates, settlement, treasury accounting, flexible launch allocations and farming. Each signed receipt matched the [deployed payload](config/deployment.json) at check time. The proofs cover mathematical models. They do not establish that every Rust or compiled instruction implements those models.
 
 Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable and its upgrade authority independently before using a deployment.
 

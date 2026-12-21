@@ -1,5 +1,7 @@
 # reBase router rates and elapsed exposure
 
+[Accepted Lean model proof](https://leanclient.app/proofs/2bfc90ee016438762383f08e9cd5c801d2c556d609e6d6f4df07596574f4997f) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/rates)
+
 `Solution.target` proves `Bounty.Target` with Lean 4.36.0 and Std. The result concerns the gross amount requested by the rate calculation, before the treasury split and any execution checks.
 
 ## Claims
@@ -19,7 +21,7 @@ For filtered price P, running all-time high H and confirmed mint reference R, th
 
 ## Rust mapping
 
-Public source revision `642a6f068af41d5c1de9b2c8954f464806707e62`, `programs/treasury/src/live.rs`, DAMM v2 path.
+Public source revision `c02745ef64a1030e026459c6c11d026976f3283a`, `programs/treasury/src/live.rs`, DAMM v2 path.
 
 | Lean | Rust in `RateState::integrate` |
 | --- | --- |

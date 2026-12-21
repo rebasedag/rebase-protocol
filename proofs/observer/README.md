@@ -1,8 +1,10 @@
 # reBase observer price publication, all-time highs and 15% confirmation
 
+[Accepted Lean model proof](https://leanclient.app/proofs/6dda65e7af11f17ecc4a7d5c77422d16bad445d09c58ff5ab015e2c56c1f4635) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/observer)
+
 This Lean 4.36.0 statement models the reBase mainnet observer
 `3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs` at public source revision
-`642a6f068af41d5c1de9b2c8954f464806707e62`. The source paths below are
+`c02745ef64a1030e026459c6c11d026976f3283a`. The source paths below are
 relative to `programs/observation/src/`. The mainnet feature selects
 `damm-v2` and `live-rate`.
 

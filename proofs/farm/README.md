@@ -1,9 +1,8 @@
 # reBase flexible launch allocations, LP handover and farm withdrawals
 
-This candidate models the updated allocation check for the integrated
-mainnet router. The farm and LP arithmetic follow the existing model for
-source revision 642a6f068af41d5c1de9b2c8954f464806707e62. That revision
-uses fixed token rows. Bounty.lean defines the closed proposition
+[Accepted Lean model proof](https://leanclient.app/proofs/54213d851d0f1af9c178c24c033fb54014feb36127a1b575e6920dc7ccc357fb) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/farm)
+
+This model covers the flexible launch allocation check, handover and farm withdrawals. Bounty.lean defines the closed proposition
 `Bounty.Target`. Solution.lean proves it as `Solution.target`.
 X uses six decimal places. SOL amounts are lamports.
 

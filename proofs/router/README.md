@@ -1,6 +1,8 @@
 # reBase router settlement and treasury accounting
 
-**Local proof only.** `Solution.target` proves the eight properties in `Bounty.Target` for a natural-number model of the DAMM v2 router using Lean 4.36.0 and Std. This revision covers the current fee in the treasury quote and minimum. It has no Directory receipt.
+[Accepted Lean model proof](https://leanclient.app/proofs/bf153d2d63757a933aaa00c32fe82acfce4193d06bfe41bb75c6d1288e50bdca) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/router)
+
+`Solution.target` proves the eight properties in `Bounty.Target` for a natural-number model of the DAMM v2 router using Lean 4.36.0 and Std. This revision covers the current fee in the treasury quote and minimum.
 
 The [prior signed receipt](https://leanclient.app/proofs/2d6ce2c972956797a5b5beb47da6990fdceecbf8d9eb1888274a41d9e1458fc7) covers the earlier seven-property model with a fixed 0.30% output fee and a minimum based on the gross filtered quote. Its statement SHA-256 is `fddfa11bce1260934fe5b7e7296d802d770346c88b6813de3744d7093a13c2ef`. The [archived sources](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567/proofs/router) reference rebase-protocol commit `642a6f068af41d5c1de9b2c8954f464806707e62` under `programs/treasury/src/`.
 
