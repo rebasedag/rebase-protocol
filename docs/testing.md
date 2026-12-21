@@ -110,12 +110,12 @@ Run the same recipe in an independent checkout. Compare both binaries and the bu
 
 ## Local verification · 20 December 2026
 
-The pinned recipe produced the same bytes in two checkouts, with two clean builds in each. These hashes identify local test binaries. They do not attest to a deployment.
+The pinned recipe produced the same bytes in two checkouts, with two clean builds in each. The two executable hashes also match the [ProgramData payloads at initial deployment](../config/deployment.json). Check the current authority and bytes independently.
 
 | File | SHA-256 |
 | --- | --- |
-| `market.so` | `762011b1e24c8201e254e72826afc2f74a74e590fa9af6e76f5d18f4657daa7c` |
+| `market.so` | `69117f3751144e77b2de207e50481c063ef33e9982f07ed595adb1590b3b9a3a` |
 | `observer.so` | `28ba4f391a6f42c8a793bbcd30a0e32a8c112b8343167d80cc523e189d842e62` |
-| `build.json` | `ef7a7cd6a1d38253792339d3f6d79127f249f9ab6d722da610601b1deb8df2e1` |
+| `build.json` | `314160a1a0f85768f76fdc4c77730a4ec7286f3a47b5754e4699e6aecc2376ec` |
 
-All six VM suites passed in both token orders for the address-bound v3 binaries. The price test kept publishing after a rapid reversal. In the 3 SOL buyback test, the full 0.025 SOL installment failed the minimum output check. The smaller 0.02012516 SOL trade burned 340.597098 reBase.
+All six VM suites passed in both token orders for the address-bound v3 binaries. The price test kept publishing after a rapid reversal. In the 3 SOL buyback test, the full 0.025 SOL installment failed the minimum output check. The smaller 0.020091083 SOL trade burned 628.123924 reBase.

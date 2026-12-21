@@ -25,7 +25,9 @@ Settlement is permissionless after 120 seconds. Each call accounts for up to 300
 
 ## Liquidity and repricing
 
-The [handover](../programs/treasury/src/bootstrap.rs) expects 100,000 initial tokens. Contributors receive 51,280 and the pool receives 48,720. The launch allocates 95% of accepted SOL to the pool and 5% to the launch fee, subject to integer rounding. The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked.
+The [handover](../programs/treasury/src/bootstrap.rs) expects 100,000 initial tokens. Contributors receive 10,000 and the pool receives 90,000. The launch allocates 95% of accepted SOL to the pool and 5% to the launch fee, subject to integer rounding. The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked.
+
+**Opening price.** For 100 SOL accepted, contributors pay 0.01 SOL per token on average. The pool opens with 95 SOL and 90,000 tokens, or about 0.001056 SOL per token. That is **89.44% below** the contribution price before trades, fees on swaps or slippage. The ratio is the same for other raise sizes apart from rounding. The 10/90 split applies only at settlement. Trades and rebases change pool inventory afterward.
 
 [Tag 2](../keeper/README.md#damm-v2-instructions) requires 21 accounts. Pass the observer’s read-only `observations` PDA (303 bytes, `DAMMOBS1`) immediately before writable `farm`. Its latest sample timestamp must match the publication time. Missing or invalid history fails the transaction.
 

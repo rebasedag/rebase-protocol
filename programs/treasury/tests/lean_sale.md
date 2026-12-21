@@ -19,7 +19,7 @@ received = lean_sale.addresses(vm, sale)
   argument `payer` is a funded disposable launcher Keypair. Omitting it creates
   a new one. The keyword `recipient` defaults to the router's `[b"mint"]` PDA.
 - `buyer` can be omitted. When supplied, only its public key is used. The
-  disposable contributors claim, then transfer all 51,280 X by SPL
+  disposable contributors claim, then transfer all 10,000 X by SPL
   TransferChecked to that buyer's classic ATA. Preserve the ATA in Lab.
 - `received` contains `sale`, `pool`, `rx`, `ry`, `passive` (fresh NFT mint at
   launch offset 712), `passivePosition`, `passiveNFTAccount` (the mint PDA's

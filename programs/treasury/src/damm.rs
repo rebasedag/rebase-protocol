@@ -360,8 +360,9 @@ fn sale_nft(pid: &Key, sale: &AccountInfo, issuer: &Key) -> Result<Key, E> {
             && &d[16..48] == X.as_ref()
             && d[80..112] == [0; 32]
             && &d[320..352] == PAIR.as_ref()
-            && read(sale, 224)? == 51_280_000_000
-            && read(sale, 232)? == 48_720_000_000
+            // Finalized Lean allocations, in millionths. Trading changes the live pool balances.
+            && read(sale, 224)? == 10_000_000_000
+            && read(sale, 232)? == 90_000_000_000
             && read(sale, 240)? == 0
             && read(sale, 456)? == 0
             && read(sale, 448)? == 9500
@@ -738,7 +739,7 @@ mod tests {
     }
     #[test]
     fn buy_reduces_the_slice_at_the_three_sol_opening_in_both_orders() {
-        // Lean deposits 2.85 SOL against 48,720 X in native A/B order.
+        // Arithmetic fixture with 2.85 SOL against 48,720 X in native A/B order.
         for (reverse, l, s) in [
             (
                 false,

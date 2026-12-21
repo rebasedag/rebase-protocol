@@ -60,7 +60,7 @@ def validate_announcement(ix, router, mint, expected_hash, *, soft, hard, wallet
         kind, amount = unpack_from('<BQ',d,46+9*i)
         check(kind <= 4 and (kind or not amount), 'unknown allocation')
         parts[kind] += amount
-    check(parts == [0,51_280_000_000,48_720_000_000,0,0], 'wrong token split')
+    check(parts == [0,10_000_000_000,90_000_000_000,0,0], 'wrong token split')
     check(d[196:202] == bytes([0,1,0,0,0,0]) and unpack_from('<Q',d,202)[0] == 3_000_000
           and not any(d[210:240]) and d[240:272] == bytes(dest),
           'expected pro rata, static 30 bp, both tokens, unlocked NFT to issuer')

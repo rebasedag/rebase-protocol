@@ -25,13 +25,15 @@ from .test_live import feed
 
 LAST = NOW - 120
 OPENED = NOW - 3600
-# Independent Lean web/launch.js dammLiquidity(48_720e6, floor(used * .95)) vectors.
+CLAIMS_X = 10_000 * UNIT
+LP_X = 90_000 * UNIT
+# Independent dammLiquidity(90_000e6, floor(used * .95)) vectors.
 USED = 3_000_000_001
-OPENING = 4_461_578_235_222_145_050
-INITIAL_L = 217_368_091_632_263_793_693_383_990_781
+OPENING = 3_282_622_168_249_381_222
+INITIAL_L = 295_435_995_154_685_196_841_616_219_392
 # Same accepted quote with dammLiquidity(poolQuote, poolX), in native A/B order.
-QUOTE_OPENING = 76_269_505_762_459_317_323
-QUOTE_L = 217_368_091_632_263_793_721_853_990_781
+QUOTE_OPENING = 103_661_752_550_221_359_784
+QUOTE_L = 295_435_995_154_685_196_840_416_219_386
 
 
 def tick(last=LAST, remainder=9, dust=(0, 0)):
@@ -55,10 +57,10 @@ def sale_data(keys, market_hash, used=USED, opened=OPENED):
     raw[112:176] = bytes(address()) * 2
     pack_into("<6Q", raw, 176, opened-200_000, opened-100_000, opened-1, opened+172_799,
               used // 2, used)
-    pack_into("<12Q", raw, 224, 51_280_000_000, 48_720_000_000, 0, 15_768_000,
+    pack_into("<12Q", raw, 224, CLAIMS_X, LP_X, 0, 15_768_000,
               used+124, 5, used, opened, 1, 10, 0, 10_000_000)
     raw[320:352] = bytes(keys["pool"])
-    pack_into("<B7xQB7xQB7xQ", raw, 352, 2, 48_720_000_000, 1, 51_000_000_000, 1, 280_000_000)
+    pack_into("<B7xQB7xQB7xQ", raw, 352, 2, LP_X, 1, 9_000 * UNIT, 1, 1_000 * UNIT)
     pack_into("<I", raw, 356, 30_000_000)
     dest, bump = Pubkey.find_program_address([b"mint"], keys["market"])
     pack_into("<QQBBBB", raw, 448, 9500, 0, 1, 0, 4, bump)
@@ -253,8 +255,8 @@ class DammTests(unittest.TestCase):
         s = replace(s, high=4*UNIT, sale_at=NOW-900, buy_at=NOW)
         self.assertTrue(executable(pool, s, "sale"))
         below = Pool(INITIAL_L, OPENING, 0)
-        self.assertEqual((below.spot, below.inventory()), (58_497, (48_719_999_999, 2_849_999_999)))
-        self.assertTrue(executable(below, replace(s, price=58_497), "sale"))
+        self.assertEqual((below.spot, below.inventory()), (31_666, (89_999_999_999, 2_849_999_999)))
+        self.assertTrue(executable(below, replace(s, price=31_666), "sale"))
         self.assertEqual(replace(s, price=3_800_000).eligible(abi=V5), [])
         self.assertEqual(replace(s, price=3_800_001).eligible(abi=V5), ["sale"])
 
@@ -262,10 +264,10 @@ class DammTests(unittest.TestCase):
         raw = pool_data(self.k, QUOTE_OPENING, QUOTE_L, QUOTE_OPENING, quote_first=True)
         pool = decode_pool(self.k, raw, NOW)
         self.assertTrue(pool.quote_first)
-        self.assertEqual(pool.spot, 58_497)
-        self.assertEqual(pool.inventory(), (48_719_999_999, 2_849_999_999))
-        self.assertEqual(pool.depth(True), (487_199_982, 28_499_999))
-        self.assertEqual(pool.depth(False), (28_499_999, 487_199_999))
+        self.assertEqual(pool.spot, 31_666)
+        self.assertEqual(pool.inventory(), (89_999_999_999, 2_849_999_999))
+        self.assertEqual(pool.depth(True), (899_999_967, 28_499_999))
+        self.assertEqual(pool.depth(False), (28_500_000, 899_999_999))
         # The reciprocal rounds to 9,999 if first truncated to Q64.64. The
         # observer scales directly, and the router prices depth in native order.
         edge = replace(pool, root=10*Q, liquidity=10_001*Q)
@@ -283,81 +285,81 @@ class DammTests(unittest.TestCase):
         state = Snapshot(NOW, NOW-30, 4*UNIT, 5*UNIT, 5*UNIT, False, LAST, UNIT,
                          UNIT, 24*UNIT, 0, 0, 0, 0, 0, 0)
         # DammOrderVM measures these net outputs for inputs of one X and 1e6 lamports.
-        sale_max = 3_987_323 * 100 // 99
-        buy_min = (UNIT**2 * 99 + 100 * 249_239 - 1) // (100 * 249_239)
+        sale_max = 3_987_501 * 100 // 99
+        buy_min = (UNIT**2 * 99 + 100 * 249_242 - 1) // (100 * 249_242)
         for pool in (Pool(INITIAL_L, 2*Q, 0), Pool(QUOTE_L, Q//2, 0, quote_first=True)):
             with self.subTest(quote_first=pool.quote_first):
                 self.assertEqual(sale_amount(pool, replace(state, price=sale_max)), UNIT)
-                self.assertEqual(sale_amount(pool, replace(state, price=sale_max+1)), 998_675)
+                self.assertEqual(sale_amount(pool, replace(state, price=sale_max+1)), 999_549)
                 self.assertEqual(buy_amount(pool, replace(state, price=buy_min)), UNIT)
-                self.assertEqual(buy_amount(pool, replace(state, price=buy_min-1)), 874_710)
+                self.assertEqual(buy_amount(pool, replace(state, price=buy_min-1)), 923_921)
 
     def test_three_sol_buy_reduces_only_the_failing_slice(self):
-        state = Snapshot(NOW, NOW-30, 58_497, 80_000, 80_000, False, LAST, 80_000,
+        state = Snapshot(NOW, NOW-30, 31_666, 40_000, 40_000, False, LAST, 40_000,
                          0, 600_000_000, 0, 0, 0, 0, 0, 0)
         for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
             with self.subTest(quote_first=pool.quote_first):
-                self.assertEqual(pool.depth(False), (28_499_999, 487_199_999))
-                self.assertEqual(swap_output(pool, False, 25_000_000), 422_381_216)
-                self.assertLess(422_381_216 * state.price * 100, 25_000_000 * UNIT * 99)
-                self.assertEqual(swap_output(pool, False, 20_000_000), 338_493_657)
+                self.assertEqual(pool.depth(False), (28_500_000, 899_999_999))
+                self.assertEqual(swap_output(pool, False, 25_000_000), 780_260_867)
+                self.assertLess(780_260_867 * state.price * 100, 25_000_000 * UNIT * 99)
+                self.assertEqual(swap_output(pool, False, 20_000_000), 625_296_165)
                 self.assertEqual(buy_amount(pool, replace(state, accounted=480_000_000)), 20_000_000)
                 self.assertTrue(executable(pool, state, "buy"))
                 amount = buy_amount(pool, state)
-                self.assertEqual(amount, 20_125_160)
-                self.assertEqual(swap_output(pool, False, amount), 340_597_098)
-                self.assertGreaterEqual(340_597_098 * state.price * 100, amount * UNIT * 99)
+                self.assertEqual(amount, 20_091_083)
+                self.assertEqual(swap_output(pool, False, amount), 628_123_924)
+                self.assertGreaterEqual(628_123_924 * state.price * 100, amount * UNIT * 99)
                 self.assertLess(swap_output(pool, False, amount+1) * state.price * 100,
                                 (amount+1) * UNIT * 99)
-                self.assertEqual(buy_amount(pool, replace(state, price=57_000)), 0)
+                self.assertEqual(buy_amount(pool, replace(state, price=31_000)), 0)
 
     def test_buy_budget_remainder_spent_accounted_and_depth(self):
-        state = Snapshot(NOW, NOW-30, 60_000, 80_000, 80_000, False, LAST, 80_000,
+        state = Snapshot(NOW, NOW-30, 32_000, 40_000, 40_000, False, LAST, 40_000,
                          0, 900_000_000, NOW//900, 600_000_001, 0, 0, 0, 0)
         for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
             with self.subTest(quote_first=pool.quote_first):
                 self.assertEqual(buy_amount(pool, state), 25_000_001)
-                later = replace(state, start=state.start-1, spent=20_125_160)
+                later = replace(state, start=state.start-1, spent=20_091_083)
                 self.assertEqual(buy_amount(pool, later), 25_000_000)
                 self.assertEqual(buy_amount(pool, replace(later, accounted=2_000)), 2_000)
                 self.assertEqual(buy_amount(pool, replace(later, spent=state.budget-1_000)), 1_000)
                 self.assertEqual(buy_amount(pool, replace(later, spent=state.budget)), 0)
                 reset = replace(state, start=state.start-24, spent=state.budget)
-                self.assertEqual(buy_amount(pool, reset), 28_499_999)
+                self.assertEqual(buy_amount(pool, reset), 28_500_000)
 
     def test_sale_pending_depth_partial_and_no_fill_both_orders(self):
         state = Snapshot(NOW, NOW-30, 4*UNIT, 4*UNIT, 4*UNIT, False, LAST, UNIT,
                          100*UNIT, 24*UNIT, 0, 0, 0, 0, 0, 0)
         for pool in (Pool(INITIAL_L, 2*Q, 0), Pool(QUOTE_L, Q//2, 0, quote_first=True)):
             with self.subTest(quote_first=pool.quote_first):
-                self.assertEqual(pool.depth(True), (58_917_739, 235_670_957))
+                self.assertEqual(pool.depth(True), (80_078_086, 320_312_347))
                 self.assertEqual(sale_amount(pool, replace(state, pending=0)), 0)
                 self.assertEqual(sale_amount(pool, replace(state, pending=30*UNIT)), 30*UNIT)
-                self.assertEqual(sale_amount(pool, replace(state, price=3_900_000)), 58_917_739)
+                self.assertEqual(sale_amount(pool, replace(state, price=3_900_000)), 80_078_086)
                 amount = sale_amount(pool, state)
-                self.assertEqual(amount, 41_658_987)
-                self.assertEqual(swap_output(pool, True, amount), 164_969_589)
+                self.assertEqual(amount, 56_620_837)
+                self.assertEqual(swap_output(pool, True, amount), 224_218_515)
                 self.assertLess(swap_output(pool, True, amount+1)*100, (amount+1)*4*99)
                 self.assertFalse(executable(pool, replace(state, price=4_030_000), "sale"))
         self.assertNotIn("sale", replace(state, sale_at=NOW-899).eligible(abi=V5))
         self.assertIn("sale", replace(state, sale_at=NOW-900).eligible(abi=V5))
 
     def test_sale_dust_search_does_not_scan_for_rounded_islands(self):
-        state = Snapshot(NOW, NOW-30, 58_497, 58_497, 58_497, False, LAST, UNIT,
-                         1_744, 0, 0, 0, 0, 0, 0, 0)
+        state = Snapshot(NOW, NOW-30, 31_666, 31_666, 31_666, False, LAST, UNIT,
+                         3_253, 0, 0, 0, 0, 0, 0, 0)
         for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
-            self.assertEqual(sale_amount(pool, state), 1_744)
-            self.assertEqual(swap_output(pool, True, 1_744), 101)
-            self.assertEqual(sale_amount(pool, replace(state, pending=1_745)), 0)
+            self.assertEqual(sale_amount(pool, state), 3_253)
+            self.assertEqual(swap_output(pool, True, 3_253), 102)
+            self.assertEqual(sale_amount(pool, replace(state, pending=3_254)), 0)
 
     def test_sale_search_can_still_skip_a_whole_token_fill(self):
-        state = Snapshot(NOW, NOW-30, 58_909, 58_909, 58_909, False, LAST, 58_909,
-                         25*UNIT, 0, 0, 0, 0, 0, 0, 0)
+        state = Snapshot(NOW, NOW-30, 31_889, 31_889, 31_889, False, LAST, 31_889,
+                         31*UNIT, 0, 0, 0, 0, 0, 0, 0)
         for pool in (Pool(INITIAL_L, OPENING, 0), Pool(QUOTE_L, QUOTE_OPENING, 0, quote_first=True)):
             with self.subTest(quote_first=pool.quote_first):
                 self.assertEqual(sale_amount(pool, state), 0)
                 self.assertEqual(sale_amount(pool, replace(state, pending=UNIT)), UNIT)
-                self.assertEqual(swap_output(pool, True, UNIT), 58_320)
+                self.assertEqual(swap_output(pool, True, UNIT), 31_571)
 
     def test_mints_and_vaults_must_have_the_same_order(self):
         for reverse in (False, True):
@@ -393,7 +395,7 @@ class DammFixture(RpcFixture):
         self.put("cp_data", LOADER, pack("<IQB", 3, SLOT-1, 1) + bytes(self.authority) + b"cp")
         self.put("launch", LEAN, sale_data(k, cfg["code"]["market"]))
         self.put("pool", CP, pool_data(k, 2*Q))
-        for role, amount in (("rx", START//2), ("ry", START+100)):
+        for role, amount in (("rx", LP_X), ("ry", START+100)):
             mint = role[-1]
             data = (bytes(k[mint]) + bytes(k["pool_authority"]) + pack("<Q", amount) + bytes(36)
                     + pack("<BIQ", 1, mint == "y", 2_000_000) + bytes(44))
@@ -432,16 +434,16 @@ class DammFixture(RpcFixture):
 class DammRpcTests(DammFixture):
     def test_bank_keeps_partial_buy_and_filters_failed_quotes(self):
         self.put("book", self.k["market"], pack("<BQQ48x", 2, 0, 600_000_000))
-        self.put("tick", self.k["market"], pack("<BQQBQQ", 5, LAST, 80_000, 0, 0, 0))
+        self.put("tick", self.k["market"], pack("<BQQBQQ", 5, LAST, 40_000, 0, 0, 0))
         proceeds = bytearray(base64.b64decode(self.rows["proceeds"]["data"][0]))
         pack_into("<Q", proceeds, 64, 700_000_000)  # Unaccounted wSOL cannot raise the budget.
         self.put("proceeds", TOKEN, bytes(proceeds))
         for reverse, opening, initial in ((False, OPENING, INITIAL_L), (True, QUOTE_OPENING, QUOTE_L)):
             self.positions(initial)
             self.put("pool", CP, pool_data(self.k, opening, initial, opening, quote_first=reverse))
-            for price, spend in ((58_497, 20_125_160), (57_000, 0)):
+            for price, spend in ((31_666, 20_091_083), (31_000, 0)):
                 with self.subTest(quote_first=reverse, price=price):
-                    self.put("price", self.k["observer"], feed((NOW-30, price, 80_000, 80_000, 80_000)))
+                    self.put("price", self.k["observer"], feed((NOW-30, price, 40_000, 40_000, 40_000)))
                     self.put("observations", self.k["observer"], history(NOW-30, price))
                     bank = Bank(self.release, self.k, SLOT, self.rows)
                     self.assertEqual("buy" in bank.snapshot()[2], bool(spend))
@@ -491,8 +493,8 @@ class DammRpcTests(DammFixture):
                     report = json.loads(out)
                     self.assertIs(report["quoteFirst"], reverse)
                     self.assertEqual(report["spot"], 4*UNIT)
-                    self.assertEqual((report["activeX"], report["activeY"]), (5_891_773_926, 23_567_095_714))
-                    self.assertEqual((report["workingX"], report["workingY"]), (5_832_856_187, 23_331_424_757))
+                    self.assertEqual((report["activeX"], report["activeY"]), (8_007_808_690, 32_031_234_773))
+                    self.assertEqual((report["workingX"], report["workingY"]), (7_927_730_603, 31_710_922_426))
                     self.assertEqual(report["passiveLiquidity"], initial // 100)
                     wires = {a["action"]: a["unsignedTransactionBase64"] for a in report["candidates"]}
                     self.assertEqual(list(wires), ["observe", action, "reprice"])
@@ -504,15 +506,15 @@ class DammRpcTests(DammFixture):
     def test_quote_first_maps_fees_and_rejects_mismatched_opening(self):
         self.positions(QUOTE_L)
         raw = bytearray(pool_data(self.k, Q//2, QUOTE_L, QUOTE_OPENING, quote_first=True))
-        # Native fee A consumes all remaining wSOL backing and would exceed vault X.
-        fee_y = START + 100 - 23_567_095_714
+        # Native fee A consumes all remaining wSOL backing.
+        fee_y = START + 100 - 32_031_234_773
         pack_into("<QQ", raw, 392, fee_y, 1)
         self.put("pool", CP, raw)
         self.assertIn("buy", Bank(self.release, self.k, SLOT, self.rows).snapshot()[2])
         for offset, value, reason in ((392, pack("<Q", fee_y + 1), "unbacked"),
                                       (400, pack("<Q", START), "unbacked"),
-                                      (680, pack("<Q", 23_567_095_713), "unbacked"),
-                                      (688, pack("<Q", 5_891_773_925), "unbacked"),
+                                      (680, pack("<Q", 32_031_234_772), "unbacked"),
+                                      (688, pack("<Q", 8_007_808_689), "unbacked"),
                                       (152, wide(OPENING), "passive share")):
             changed = raw[:offset] + value + raw[offset+len(value):]
             self.put("pool", CP, changed)
@@ -580,6 +582,20 @@ class DammRpcTests(DammFixture):
                     self.assertIn(reason, err)
         self.assertFalse(any(r["method"] == "simulateTransaction" for r in self.requests))
 
+    def test_exact_opening_split_and_full_claims(self):
+        raw = bytearray(base64.b64decode(self.rows["launch"]["data"][0]))
+        pack_into("<Q", raw, 296, CLAIMS_X)
+        self.put("launch", LEAN, raw)
+        self.assertIn("observe", Bank(self.release, self.k, SLOT, self.rows).snapshot("observe")[2])
+
+        # Even matching header and allocation totals must reject the previous split.
+        pack_into("<QQ", raw, 224, 51_280 * UNIT, 48_720 * UNIT)
+        pack_into("<Q", raw, 360, 48_720 * UNIT)
+        pack_into("<Q", raw, 376, 50_280 * UNIT)
+        self.put("launch", LEAN, raw)
+        with self.assertRaisesRegex(Refused, "wrong Lean split"):
+            Bank(self.release, self.k, SLOT, self.rows).snapshot("observe")
+
     def test_reject_invalid_finalization_or_economics(self):
         launch = self.rows["launch"]
         original = base64.b64decode(launch["data"][0])
@@ -589,7 +605,7 @@ class DammRpcTests(DammFixture):
                 (208, pack("<Q", 0), "raise"), (208, pack("<Q", USED+1), "raise"),
                 (216, pack("<Q", USED-1), "raise"), (256, pack("<Q", USED-1), "raise"),
                 (272, pack("<Q", USED-1), "raise"), (288, pack("<Q", 125), "claims"),
-                (296, pack("<Q", 51_280_000_001), "claims"), (304, pack("<Q", 1), "claims"),
+                (296, pack("<Q", CLAIMS_X + 1), "claims"), (304, pack("<Q", 1), "claims"),
                 (352, b"\x05", "allocation"), (408, pack("<Q", 1), "allocation"),
                 (448, pack("<Q", 9499), "split"), (464, b"\0", "authority"),
                 (600, b"\1", "raise"), (601, b"\0", "unlocked")):
@@ -598,6 +614,26 @@ class DammRpcTests(DammFixture):
                     launch, data=[base64.b64encode(raw).decode(), "base64"]):
                 with self.assertRaisesRegex(Refused, reason):
                     Bank(self.release, self.k, SLOT, self.rows).snapshot("observe")
+
+    def test_passive_share_bounds_at_token_dust_limit(self):
+        # The last two vectors keep the full 2.85 SOL deposit while varying X by one base unit.
+        dust_root = 3_282_638_581_483_310_748
+        for opening, kept, deposited_x in (
+                (OPENING, INITIAL_L // 100 + 1, LP_X + 1),
+                (dust_root, 2_954_345_179_710_155_192_019_429_392, LP_X - 900_000),
+                (dust_root, 2_954_345_179_677_328_806_203_236_172, LP_X - 900_001)):
+            for possible in (100 * kept, 100 * kept + 99):
+                denom = HIGH * opening
+                self.assertEqual((possible * (HIGH - opening) + denom - 1) // denom, deposited_x)
+                self.assertEqual((possible * (opening - LOW) + (1 << 128) - 1) >> 128, 2_850_000_000)
+            self.positions(100 * kept)
+            self.put("pool", CP, pool_data(self.k, 2*Q, 100 * kept, opening))
+            bank = Bank(self.release, self.k, SLOT, self.rows)
+            if deposited_x == LP_X - 900_000:
+                self.assertIn("reprice", bank.snapshot()[2])
+            else:
+                with self.assertRaisesRegex(Refused, "passive share"):
+                    bank.snapshot()
 
     def test_passive_share_bounds_at_venue_rounding_limit(self):
         position = self.rows["passivePosition"]
@@ -686,7 +722,7 @@ class DammRpcTests(DammFixture):
             "lean": (4,), "lean_data": (12, 45),
             "launch": (0, 9, 10, 12, 13, 14, 16, 80, 200, 224, 232, 240, 320, 360, 376, 456,
                        465, 466, 467, 472, 504, 536, 568, 602, 603, 604, 606, 614, 622, 630, 640, 644, 676, 712),
-            "passivePosition": (0, 8, 40, 152, 163, 168, 184, 392), "workNFTAccount": (0, 32, 64, 72, 108, 129),
+            "passivePosition": (0, 8, 40, 153, 163, 168, 184, 392), "workNFTAccount": (0, 32, 64, 72, 108, 129),
             "passiveNFTAccount": (0, 32, 64, 72, 108, 109, 121, 129, 165, 166, 168),
             "position": (4, 36, 50, 165), "passive": (36, 166, 202, 234, 238, 270, 306),
             "pool": (0, 8, 16, 54, 56, 152, 168, 200, 232, 264, 424, 440, 464, 472, 480, 481, 484, 696),
@@ -717,5 +753,5 @@ class DammRpcTests(DammFixture):
         self.assertEqual(len(out.splitlines()), 2)
         for line in out.splitlines():
             report = json.loads(line)
-            self.assertEqual((report["activeX"], report["activeY"]), (11_783_547_856, 11_783_547_856))
+            self.assertEqual((report["activeX"], report["activeY"]), (16_015_617_385, 16_015_617_385))
             self.assertEqual([c["action"] for c in report["candidates"]], ["observe", "reprice"])

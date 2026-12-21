@@ -253,7 +253,9 @@ def floor():
     m.publish(UNIT,2*UNIT,2*UNIT)
     # Full rate even when the 300s burn removes over a fifth of working X.
     expected=START*300//432_000
-    assert expected>m.bal('rx')//5
+    # The vault also holds accrued fees. Only the working position can be burned.
+    from lean_sale import _inventory
+    assert expected>_inventory(m.liq('workPosition'),m.sp())[0]//5
     market=m.price()
     m.settle(-expected)
     assert m.price()*200 > market*201

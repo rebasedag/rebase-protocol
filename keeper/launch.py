@@ -5,12 +5,12 @@ from struct import iter_unpack, unpack_from
 
 from solders.pubkey import Pubkey
 
-from .damm_state import START, UNIT, u64
+from .damm_state import START, u64
 from .protocol import inherited_position, require
 
-CONTRIBUTORS = 51_280 * UNIT
+CONTRIBUTORS = START // 10
 POOL_X = START - CONTRIBUTORS
-POOL_BPS = 9_500
+POOL_BPS = 9_500  # Pool share of accepted SOL, independent of the token allocation.
 DAY = 86_400
 
 

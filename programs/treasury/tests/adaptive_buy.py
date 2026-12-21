@@ -49,20 +49,20 @@ def main():
     m.vm.set_account(m.k["book"], Account(book.lamports, raw, book.owner))
     m.clock(901)
     pool = decode_pool(m.k, data(m, "pool"), m.now)
-    assert pool.quote_first == m.reverse and pool.spot == 58_497
-    assert pool.depth(False) == (28_499_999, 487_199_999)
+    assert pool.quote_first == m.reverse and pool.spot == 31_666
+    assert pool.depth(False) == (28_500_000, 899_999_999)
     # Lab checks rollback on failure. A miss must leave this slot available.
-    miss = publish(m, 57_000)
+    miss = publish(m, 31_000)
     assert "buy" in miss.eligible() and buy_amount(pool, miss) == 0
     m.keeper("buy", fail="Custom(4)")
 
     state = publish(m, pool.spot)
-    assert swap_output(pool, False, SLICE) == 422_381_216
-    assert 422_381_216 * state.price * 100 < SLICE * UNIT * 99
-    assert swap_output(pool, False, 20_000_000) == 338_493_657
-    assert 338_493_657 * state.price * 100 >= 20_000_000 * UNIT * 99
-    assert swap_output(pool, False, 20_125_160) == 340_597_098
-    buy(m, pool, state, 20_125_160)
+    assert swap_output(pool, False, SLICE) == 780_260_867
+    assert 780_260_867 * state.price * 100 < SLICE * UNIT * 99
+    assert swap_output(pool, False, 20_000_000) == 625_296_165
+    assert 625_296_165 * state.price * 100 >= 20_000_000 * UNIT * 99
+    assert swap_output(pool, False, 20_091_083) == 628_123_924
+    buy(m, pool, state, 20_091_083)
     origin = m.now // 900
     assert m.read("book", 17) == origin
     m.keeper("buy", fail="Custom(3)")
@@ -70,10 +70,10 @@ def main():
     # A new slot alone is insufficient. At 900 seconds the next slot still
     # gets the original share, with no catch-up from the partial purchase.
     m.clock(1800)
-    assert "buy" not in publish(m, 60_000).eligible()
+    assert "buy" not in publish(m, 32_500).eligible()
     m.keeper("buy", fail="Custom(3)")
     m.clock(1801)
-    buy(m, decode_pool(m.k, data(m, "pool"), m.now), publish(m, 60_000), SLICE)
+    buy(m, decode_pool(m.k, data(m, "pool"), m.now), publish(m, 32_500), SLICE)
     assert m.read("book", 17) == origin
     print("PASS adaptive buy", "wSOL first" if m.reverse else "X first", m.compute["buy"], "CU")
 

@@ -13,6 +13,17 @@ The [mainnet config](mainnet.json) contains four public keys used at compile tim
 
 The [binding helper](../programs/bindings.py) also calculates the Meteora DAMM v2 pool and the vaults for reBase and wrapped SOL. These seven addresses feed the two program builds.
 
+## Deployment record
+
+The [mainnet receipt](deployment.json) records the initial deployments at finalized commitment. Both programs retained upgrade authority. Verify the current state before relying on these hashes.
+
+| Program | Deployment slot | Program ID |
+| --- | ---: | --- |
+| Router and farm | [484065196](https://explorer.solana.com/tx/3Gh5qpSAmrjWzxS8g2RhDHKMeLEdBa2fCXwsUvGJRv7qkbnuNC8ozMVvFzB7C9e4Bo9Fk5cU34h81G5tKUcdUaw9) | [`HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya`](https://explorer.solana.com/address/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya) |
+| Observer | [484062342](https://explorer.solana.com/tx/2ibBzKsQGKKCfB2N18pB5iDXdVEJKk5g4vYEd69t27dJzuJRsdWmp4ZC8nQ6UdEMSPbPQiHJNWsRybhbDS51m2ZB) | [`3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs`](https://explorer.solana.com/address/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs) |
+
+To check a program, read its loader account, follow the ProgramData pointer and verify the deployment slot and authority. Hash every byte after the 45-byte header with SHA-256, including any padding. Compare the result with both the receipt and an [independent build](../docs/testing.md#reproduce-the-mainnet-binaries). Each initial allocation is exactly the size of the executable. A finalized transaction alone does not establish immutability.
+
 ## Which address holds the LP?
 
 The [account map](accounts.json) distinguishes three roles.

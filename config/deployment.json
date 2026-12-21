@@ -1,0 +1,26 @@
+{
+  "cluster": "mainnet-beta",
+  "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "commitment": "finalized",
+  "verification_slot": 484065259,
+  "programs": {
+    "market": {
+      "program": "HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya",
+      "programdata": "9yjtwQUnhtsdtkbARzNB2KmJHrDd6cWCS1QpXU6mwstE",
+      "deployed_slot": 484065196,
+      "signature": "3Gh5qpSAmrjWzxS8g2RhDHKMeLEdBa2fCXwsUvGJRv7qkbnuNC8ozMVvFzB7C9e4Bo9Fk5cU34h81G5tKUcdUaw9",
+      "bytes": 219256,
+      "sha256": "69117f3751144e77b2de207e50481c063ef33e9982f07ed595adb1590b3b9a3a",
+      "upgrade_authority_at_deployment": "4Q48SakfFLW1uhkuDRBz1KQFa5oY18si7VXbJ9zm3Yxj"
+    },
+    "observer": {
+      "program": "3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs",
+      "programdata": "7tNvK7oCBXVtJ4q268J1a65Cu7mXWLFTd9nofMbwWtXE",
+      "deployed_slot": 484062342,
+      "signature": "2ibBzKsQGKKCfB2N18pB5iDXdVEJKk5g4vYEd69t27dJzuJRsdWmp4ZC8nQ6UdEMSPbPQiHJNWsRybhbDS51m2ZB",
+      "bytes": 84368,
+      "sha256": "28ba4f391a6f42c8a793bbcd30a0e32a8c112b8343167d80cc523e189d842e62",
+      "upgrade_authority_at_deployment": "4Q48SakfFLW1uhkuDRBz1KQFa5oY18si7VXbJ9zm3Yxj"
+    }
+  }
+}

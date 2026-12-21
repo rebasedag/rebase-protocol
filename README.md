@@ -13,6 +13,12 @@
   <a href="docs/testing.md">Build and test</a>
 </p>
 
+## Mainnet deployment
+
+[Router](https://explorer.solana.com/tx/3Gh5qpSAmrjWzxS8g2RhDHKMeLEdBa2fCXwsUvGJRv7qkbnuNC8ozMVvFzB7C9e4Bo9Fk5cU34h81G5tKUcdUaw9) and [observer](https://explorer.solana.com/tx/2ibBzKsQGKKCfB2N18pB5iDXdVEJKk5g4vYEd69t27dJzuJRsdWmp4ZC8nQ6UdEMSPbPQiHJNWsRybhbDS51m2ZB) were deployed with upgrade authority retained. The [deployment record](config/deployment.json) lists their slots, exact executable hashes and program accounts. Farm activation requires a separate sale and pool handover.
+
+At launch, 10,000 tokens go to contributors and 90,000 to liquidity. With 95% of accepted SOL in the pool, the [opening pool price](docs/protocol.md) is about **89.44% below** the contribution price.
+
 ## How it works
 
 Deposit SOL to earn a share of daily reBase issuance. Withdraw your full stake to collect SOL and accrued tokens together. Separately, the protocol adjusts the supply of reBase in a Meteora DAMM v2 pool as the market moves.

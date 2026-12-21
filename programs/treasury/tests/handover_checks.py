@@ -32,6 +32,12 @@ def main():
         return validate_announcement(ix,router,mint,s.digest,soft=SOL,hard=2*SOL)
     ix=s.announcement
     assert accept(ix)==s.recipient
+    # A different allocation can sum to 100,000 but cannot initialize this router.
+    for other in (51_280, 52_630, 9_999, 10_001):
+        wrong=bytearray(ix.data)
+        wrong[47:55]=(other*10**6).to_bytes(8,'little')
+        wrong[56:64]=((100_000-other)*10**6).to_bytes(8,'little')
+        rejected(accept,Instruction(ix.program_id,bytes(wrong),ix.accounts))
     def handoff(batch):
         return validate_escrow_handoff(batch,router,mint,s.digest,soft=SOL,hard=2*SOL,
             now=END-2*DAY,window=(END-DAY,END))

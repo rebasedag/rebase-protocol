@@ -276,9 +276,10 @@ def treasury():
 def sale_depth():
     m = lab.Lab(quiet=True, claimed=True)
     m.clock(300)
-    m.publish(UNIT, UNIT, UNIT // 32)
+    # With 90k in the launch pool a 50x test rally is needed to bind the sale depth.
+    m.publish(UNIT, UNIT, UNIT // 50)
     m.call(2, lab.damm.REPRICE)
-    pending = (START * 31 * 300 // 108_000) // 10
+    pending = (START * 49 * 300 // 108_000) // 10
     assert m.read("book", 1) == pending
     # Use a generous filtered quote so the input limit binds, even after fees.
     price = m.price() * 98 // 100

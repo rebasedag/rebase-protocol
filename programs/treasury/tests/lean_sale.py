@@ -46,7 +46,7 @@ EVENT = pda(CP, b"__event_authority")
 LOW = 4_295_048_016
 HIGH = 79_226_673_521_066_979_257_578_248_091
 UNIT, SOL = 10**6, 10**9
-BUYERS, POOL_X = 51_280 * UNIT, 48_720 * UNIT
+BUYERS, POOL_X = 10_000 * UNIT, 90_000 * UNIT
 SUPPLY = BUYERS + POOL_X
 ACCEPTED = 51_280_000_000
 END, DAY = 1_800_000_000, 86_400
@@ -556,15 +556,15 @@ def _success():
     assert vm.get_clock() == clock and vm.get_balance(buyer.pubkey()) == 50 * SOL
     keys = addresses(vm, sale)
     if QUOTE_FIRST:
-        assert keys["sqrt_price"] == 18_447_501_375_845_446_138
-        assert keys["liquidity"] == 898_688_477_234_941_493_447_047_831_204
+        assert keys["sqrt_price"] == 25_072_934_508_775_087_116
+        assert keys["liquidity"] == 1_221_453_077_916_041_465_449_273_592_945
     else:
-        assert keys["sqrt_price"] == 18_445_986_802_662_231_819
-        assert keys["liquidity"] == 898_688_477_234_941_493_417_855_831_190
+        assert keys["sqrt_price"] == 13_571_700_863_408_932_291
+        assert keys["liquidity"] == 1_221_453_077_916_041_465_403_673_592_937
     assert _inventory(keys["liquidity"], keys["sqrt_price"]) == (POOL_X - 1, 48_715_999_999)
     assert _amount(vm, keys["ry"]) == 48_716_000_000
     assert vm.get_balance(pda(router, b"mint")) is None
-    print("PASS 51.28 SOL, 48,720 X / 48.716 wSOL, unlocked NFT, mint authority and buyer ATA")
+    print("PASS 51.28 SOL, 90,000 X / 48.716 wSOL, unlocked NFT, mint authority and buyer ATA")
 
 
 def _rent_replay():
@@ -638,7 +638,7 @@ def _handover():
 
     assert m.read("x", 36) == SUPPLY and m.bal("ux") == BUYERS
     opening = check_inventory()
-    assert opening == 1_949_917
+    assert opening == 1_055_555
     m.clock(300)
     m.publish(2 * UNIT, 2 * UNIT, UNIT)
     minted = SUPPLY * 300 // 108_000
