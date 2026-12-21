@@ -1,6 +1,6 @@
 # Mainnet addresses
 
-[Protocol](../docs/protocol.md) · [Build and test](../docs/testing.md#test-with-the-published-addresses) · [Keeper manifest](../keeper/README.md#release-contract)
+[Protocol](../docs/protocol.md) Â· [Build and test](../docs/testing.md#test-with-the-published-addresses) Â· [Keeper manifest](../keeper/README.md#release-contract)
 
 The [mainnet config](mainnet.json) contains four public keys used at compile time. The [account map](accounts.json) shows where the programs expect to find the pool, custody accounts and price history. These files are for building and checking the programs. They are neither proof of deployment nor deposit instructions.
 
@@ -15,14 +15,14 @@ The [binding helper](../programs/bindings.py) also calculates the Meteora DAMM v
 
 ## Deployment record
 
-The [mainnet receipt](deployment.json) records the initial deployments at finalized commitment. Both programs retained upgrade authority. Verify the current state before relying on these hashes.
+See [deployment.json](deployment.json) for the latest recorded program slots, hashes and authority information. The [mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued 100,000 [reBase](https://explorer.solana.com/address/2ZBXLa8ystgZ6rzNR2RJYWyDXLWXGnxmfcbrjengbase) to the launching wallet. The [sale and handover](../docs/protocol.md#launch-and-handover) are separate steps.
 
-| Program | Deployment slot | Program ID |
+| Program | Initial deployment slot | Program ID |
 | --- | ---: | --- |
 | Router and farm | [484065196](https://explorer.solana.com/tx/3Gh5qpSAmrjWzxS8g2RhDHKMeLEdBa2fCXwsUvGJRv7qkbnuNC8ozMVvFzB7C9e4Bo9Fk5cU34h81G5tKUcdUaw9) | [`HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya`](https://explorer.solana.com/address/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya) |
 | Observer | [484062342](https://explorer.solana.com/tx/2ibBzKsQGKKCfB2N18pB5iDXdVEJKk5g4vYEd69t27dJzuJRsdWmp4ZC8nQ6UdEMSPbPQiHJNWsRybhbDS51m2ZB) | [`3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs`](https://explorer.solana.com/address/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs) |
 
-To check a program, read its loader account, follow the ProgramData pointer and verify the deployment slot and authority. Hash every byte after the 45-byte header with SHA-256, including any padding. Compare the result with both the receipt and an [independent build](../docs/testing.md#reproduce-the-mainnet-binaries). Each initial allocation is exactly the size of the executable. A finalized transaction alone does not establish immutability.
+To check a program, read its loader account, follow the ProgramData pointer and verify the deployment slot and authority. Hash every byte after the 45-byte header with SHA-256, including any trailing zeros. Compare the result with the deployment record and an [independent build](../docs/testing.md#reproduce-the-mainnet-binaries) of the corresponding release.
 
 ## Which address holds the LP?
 
@@ -49,3 +49,7 @@ python -B -m unittest keeper.test_mainnet
 These commands derive addresses locally. They do not contact RPC or read wallet keys.
 
 The launch account (`launch`) and the original position NFT mint (`lpKey`) are set by the actual sale and its finalization. A keeper also needs the verified executable hashes and DAMM upgrade authority in a separate [runtime manifest](../keeper/README.md#release-contract). Do not substitute the working NFT mint for `lpKey`.
+
+## Token metadata
+
+[Metadata JSON](token-metadata.json) matches the [IPFS object](https://gold-persistent-loon-459.mypinata.cloud/ipfs/bafkreih3byskyozzqlszpd7dsh5us5s3cznzlacjn5z2goulfdxk7qcrte) linked from the classic SPL mint through Metaplex. The mint has six decimals and no freeze authority. The launching wallet holds the initial mint and metadata update authorities.

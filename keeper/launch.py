@@ -8,8 +8,6 @@ from solders.pubkey import Pubkey
 from .damm_state import START, u64
 from .protocol import inherited_position, require
 
-CONTRIBUTORS = START // 10
-POOL_X = START - CONTRIBUTORS
 POOL_BPS = 9_500  # Pool share of accepted SOL, independent of the token allocation.
 DAY = 86_400
 
@@ -19,6 +17,7 @@ class Sale:
     opened: int
     accepted: int
     pool_quote: int
+    pool_x: int
 
     def check_passive(self, pool, opening, passive):
         """Bound the original deposit, independently of trades, rebases and other LPs."""
@@ -30,26 +29,27 @@ class Sale:
                     amount * denominator // numerator)
 
         x_ratio, y_ratio = pool.inventory_ratios(opening)
-        xmin, xmax = bounds(POOL_X, POOL_X // 100_000, *x_ratio)
+        xmin, xmax = bounds(self.pool_x, self.pool_x // 100_000, *x_ratio)
         ymin, ymax = bounds(self.pool_quote, 16, *y_ratio)
         require(max(1, xmin, ymin, 100 * passive) <= min(xmax, ymax, 100 * passive + 99),
                 "invalid passive share for Lean opening")
 
 
 def decode_sale(keys, raw, market_hash, last_tick):
-    """Check fixed sale terms, accepted lamports, custody and the finalized binding."""
+    """Check sale terms, accepted lamports, custody and the finalized binding."""
     require(len(raw) == 744 and raw[:8] == b"LLAUNCH1" and raw[9:16] == bytes([0, 3, 2, 6, 9, 0, 0]),
             "expected finalized Lean SOL DAMM sale")
     require(raw[16:48] == bytes(keys["x"]) and not any(raw[80:112])
             and raw[320:352] == bytes(keys["pool"]), "wrong Lean mint or pool")
 
     announced, start, end, deadline, soft, hard = unpack_from("<6Q", raw, 176)
+    buyers, pool_x, team = unpack_from("<3Q", raw, 224)
     raised, _, used, opened, paid_back, claimed, team_claimed = unpack_from("<7Q", raw, 256)
     require(announced > 0 and DAY <= start - announced <= 30 * DAY and 0 < end - start <= 30 * DAY
             and deadline == end + 2 * DAY and end <= opened < deadline and opened <= last_tick,
             "invalid Lean sale times")
     require(0 < soft <= used and used == min(raised, hard) and paid_back <= raised - used
-            and claimed <= CONTRIBUTORS and team_claimed == 0 and raw[600] == 0,
+            and claimed <= buyers and team_claimed == 0 and raw[600] == 0,
             "invalid Lean raise or claims")
 
     # Wallet limits may occupy table padding. Sum amounts by kind, in any order.
@@ -57,8 +57,8 @@ def decode_sale(keys, raw, market_hash, last_tick):
     for kind, amount in iter_unpack("<B7xQ", raw[352:448]):
         require(kind < len(totals) and (kind != 0 or amount == 0), "invalid Lean allocation entry")
         totals[kind] += amount
-    require(totals == [0, CONTRIBUTORS, POOL_X, 0, 0]
-            and unpack_from("<3Q", raw, 224) == (CONTRIBUTORS, POOL_X, 0)
+    require(buyers > 0 and pool_x > 0 and buyers + pool_x == START and team == 0
+            and totals == [0, buyers, pool_x, 0, 0]
             and unpack_from("<2Q", raw, 448) == (POOL_BPS, 0), "wrong Lean split")
 
     mint, bump = Pubkey.find_program_address([b"mint"], keys["market"])
@@ -75,4 +75,4 @@ def decode_sale(keys, raw, market_hash, last_tick):
     # With a protocol handover Lean floors the two shares separately.
     quote = used * POOL_BPS // 10_000
     require(quote > 0, "empty Lean pool quote")
-    return Sale(opened, used, quote)
+    return Sale(opened, used, quote, pool_x)

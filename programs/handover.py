@@ -17,6 +17,10 @@ PREPARE = 'payer+ tick+ book+ farm+ working-x+ working-y+ asset+ proceeds+ x+ y 
 ADOPT = ('tick+ price lp+ working-x+ working-y+ pool+ rx+ ry+ pool_authority event '
          'x+ y token cp workPosition+ workNFTAccount+ mint asset+ book+ position+ launch '
          'passivePosition+ passiveNFTAccount t22 system farm+')
+LAUNCH_SUPPLY = 100_000 * 10**6
+# The first mainnet executable can only adopt one split. Never green-light
+# different terms against those bytes, even while preparing its replacement.
+ORIGINAL_ROUTER = bytes.fromhex('69117f3751144e77b2de207e50481c063ef33e9982f07ed595adb1590b3b9a3a')
 
 
 def check(ok, why):
@@ -60,7 +64,11 @@ def validate_announcement(ix, router, mint, expected_hash, *, soft, hard, wallet
         kind, amount = unpack_from('<BQ',d,46+9*i)
         check(kind <= 4 and (kind or not amount), 'unknown allocation')
         parts[kind] += amount
-    check(parts == [0,10_000_000_000,90_000_000_000,0,0], 'wrong token split')
+    _, contributors, pool, team, protocol = parts
+    check(contributors > 0 and pool > 0 and contributors + pool == LAUNCH_SUPPLY
+          and team == protocol == 0, 'wrong token split')
+    if expected_hash == ORIGINAL_ROUTER:
+        check(contributors == LAUNCH_SUPPLY // 10, 'original router only supports 10/90')
     check(d[196:202] == bytes([0,1,0,0,0,0]) and unpack_from('<Q',d,202)[0] == 3_000_000
           and not any(d[210:240]) and d[240:272] == bytes(dest),
           'expected pro rata, static 30 bp, both tokens, unlocked NFT to issuer')

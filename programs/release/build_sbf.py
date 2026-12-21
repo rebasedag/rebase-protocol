@@ -58,9 +58,15 @@ os.execvp(args[0], args)
 """.encode("ascii")
 
 
+# Loader-v3 preserves the original allocation and zero-fills any unused tail
+# on upgrade. The Fair Launch handover hashes that complete payload.
+DEPLOYED_CAPACITY = {"market": 219256, "observer": 84368}
+
+
 def recipe():
     return {
-        "recipe": "rebase-v5-sbf-2", "target": TARGET, "features": ["mainnet"],
+        "recipe": "rebase-v5-sbf-3", "target": TARGET, "features": ["mainnet"],
+        "minimum_payload_bytes": DEPLOYED_CAPACITY,
         "locked": True, "offline": True, "clean_passes": 2, "toolchain": TOOLCHAIN,
         "tools_sha256": TOOLS, "rustc_metadata": RUSTC_METADATA,
         "rustc_wrapper_sha256": hashlib.sha256(WRAPPER).hexdigest(),
@@ -219,6 +225,7 @@ def build(out, values, *, published=False):
                     raise ValueError(f"expected sBPF v3 for {role}")
                 if any(prefix in payload for prefix in leaks):
                     raise ValueError(f"local build path leaked into {role}")
+                payload = payload.ljust(DEPLOYED_CAPACITY[role], b"\0")
                 if attempt == 1:
                     outputs[role] = payload
                 elif payload != outputs[role]:

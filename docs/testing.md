@@ -1,6 +1,6 @@
 # Build and test
 
-[Overview](../README.md) · [Protocol rules](protocol.md) · [Keeper](../keeper/README.md)
+[Overview](../README.md) Â· [Protocol rules](protocol.md) Â· [Keeper](../keeper/README.md)
 
 Use Python 3.12 and Rust with Cargo. Run these commands at the repository root. The Rust crates have separate lockfiles. The two active on-chain entrypoints are the treasury router and the price observer. The farm links into the router.
 
@@ -60,6 +60,7 @@ done
 
 These suites cover escrow handover, claims, refunds, farm deposits and exits, price filtering, supply changes, treasury accounting and corrective swaps.
 
+- [Handover checks](../programs/treasury/tests/handover_checks.py) exercise positive allocations that sum to 100,000 reBase and reject zero allocations, totals off by one base unit and nonzero team or protocol allocations. The [pool tests](../programs/treasury/tests/damm_vm.py) exercise multiple contributor shares. The fixtureâ€™s default split is one example.
 - [Price continuity](../programs/treasury/tests/price_continuity.py) exercises a rally with and without treasury activity, checks successive publications and verifies that skipped adjustments preserve balances and fractional carry.
 - [Adaptive buybacks](../programs/treasury/tests/adaptive_buy.py) checks a rejected quote, a smaller qualifying purchase, the actual token burn and the remaining budget.
 
@@ -83,21 +84,39 @@ python -B programs/treasury/tests/damm_vm.py --rehearse --quote-first
 Run the [offline builder](../programs/release/build_sbf.py) from the repository root on x86-64 Linux or WSL. Use Python 3.11+, a host linker, an executable `/tmp`, the pinned v1.57 tools at `~/.cache/solana/v1.57/platform-tools` and the locked archives and sparse index in `~/.cargo/registry`. The worker uses only the Python standard library. The first command uses the keeper test dependencies to verify the [account map](../config/accounts.json) against the [mainnet inputs](../config/mainnet.json).
 
 ```sh
+review=review-v5-r3
 python -B -m unittest keeper.test_mainnet &&
-python3 -I -B programs/release/build_sbf.py review-v5-r2 --published
+python3 -I -B programs/release/build_sbf.py "$review" --published
 ```
 
-Choose a fresh run name each time. Recipe `rebase-v5-sbf-2` targets `sbpfv3-solana-solana` and checks the executable version after stripping. Mainnet rejects legacy deployment targets under [SIMD-0500](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0500-disable-deployment-of-sbpf-v0-v1-v2.md).
+Choose a fresh run name each time. Recipe `rebase-v5-sbf-3` builds the `mainnet` feature for `sbpfv3-solana-solana`. It remaps source and Cargo paths and fixes Rust metadata for `farm_lab`, `treasury_lab` and `observation_lab`.
 
-The builder remaps source and Cargo paths to `/src/rebase` and `/cargo`. Its temporary compiler wrapper fixes only the Rust metadata for `farm_lab`, `treasury_lab` and `observation_lab`. Two clean builds must match after stripping. Compare `market.so`, `observer.so` and `build.json` under `programs/release/.local/review-v5-r2/` across checkouts. The record includes the seven bindings, tool and source pins, recipe and both ELF hashes.
+After stripping each ELF, the builder checks for sBPF v3 and zero-fills unused space to the existing ProgramData payload capacity. Both clean builds must match byte for byte, including the trailing zeros. The builder never truncates a larger file. Check the lengths as well as the hashes.
+
+### Expected build outputs
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `market.so` | 219,256 | `0d9e60b0fd274103ddc92303f8ebec9f0e266ab1758f330c456a8b3a68b93fec` |
+| `observer.so` | 84,368 | `28ba4f391a6f42c8a793bbcd30a0e32a8c112b8343167d80cc523e189d842e62` |
+| `build.json` | 4,898 | `b325b248220d663bf3f5e1f951ceb53bd8a3d5fae2f6214525988cb6b4c8b734` |
+
+`build.json` records the seven address bindings, recipe, tool and source hashes, and both payload hashes. For an on-chain comparison, hash the full ProgramData payload starting at byte 45. Check the [deployment record](../config/deployment.json) for the latest recorded status. The table describes the build outputs only.
 
 ## Test with the published addresses
 
-Test the output of the pinned builder directly. Use the same Bash session and venue binaries as above. If you chose a different run name, change only the first line.
+Use the same Bash session and venue binaries as above. Compare the lengths and hashes with the table before running the suites.
 
 ```sh
-run=programs/release/.local/review-v5-r2
 set -e
+run=$(find programs/release -type d -name "$review" -print -quit)
+test -n "$run"
+(cd "$run" && wc -c market.so observer.so build.json && sha256sum market.so observer.so build.json)
+```
+
+Run both token orders against those exact payloads.
+
+```sh
 cp "$run/market.so" "$TEMP/rebase-bound-treasury.so"
 cp "$run/observer.so" "$TEMP/rebase-bound-observation.so"
 for suite in lean_sale handover_checks damm_vm phase3_invariants adaptive_buy price_continuity; do
@@ -106,16 +125,25 @@ for suite in lean_sale handover_checks damm_vm phase3_invariants adaptive_buy pr
 done
 ```
 
-Run the same recipe in an independent checkout. Compare both binaries and the build record before relying on a digest. The [keeper manifest](../keeper/README.md#release-contract) separately identifies the finalized launch accounts and the hashes of deployed programs.
+The [keeper manifest](../keeper/README.md#release-contract) separately identifies the finalized launch accounts and the hashes of deployed programs.
 
-## Local verification · 20 December 2026
+## Lean model proofs
 
-The pinned recipe produced the same bytes in two checkouts, with two clean builds in each. The two executable hashes also match the [ProgramData payloads at initial deployment](../config/deployment.json). Check the current authority and bytes independently.
+The [router upgrade](https://explorer.solana.com/tx/5XnSvjsBdnztU2sCYc4TRkmDLRtD1NZDwhyMBRz5thChkyqDLBXtXnGGKhMzbjihSc3FRqZPYVFjbLovdyJkGBqL) replaced the fixed allocation check. Both executables were rebuilt twice from this public source tree and matched the finalized mainnet payloads. The observer was unchanged. The following signed receipts correspond to the hashes in the [deployment record](../config/deployment.json).
 
-| File | SHA-256 |
+| Lean Client receipt | Statements, solutions and assumptions |
 | --- | --- |
-| `market.so` | `69117f3751144e77b2de207e50481c063ef33e9982f07ed595adb1590b3b9a3a` |
-| `observer.so` | `28ba4f391a6f42c8a793bbcd30a0e32a8c112b8343167d80cc523e189d842e62` |
-| `build.json` | `314160a1a0f85768f76fdc4c77730a4ec7286f3a47b5754e4699e6aecc2376ec` |
+| [Observer](https://leanclient.app/proofs/d4a6ad16b50383008636ce23db04d98213a27ad5ee4e263a5d7acb7713e9c723) | [Price conversion, time-weighted median and ATH confirmation](../proofs/observer/README.md) |
+| [Rates](https://leanclient.app/proofs/353fc9d1413bc1c78c69be8a39507e47dd9163fdd53df53e264962631bc1ef59) | [Expansion, contraction, elapsed time and rounding](../proofs/rates/README.md) |
+| [Settlement and treasury](https://leanclient.app/proofs/2d6ce2c972956797a5b5beb47da6990fdceecbf8d9eb1888274a41d9e1458fc7) | [Price checks, skipped settlements, inventory, sales and buybacks](../proofs/router/README.md) |
+| [Farm and handover](https://leanclient.app/proofs/710b02b57f9406e4fbcf2d2809d2f0af904f0e1169c363fbf395e10692bd89f5) | [Flexible allocations, original LP handover, accrual and withdrawals](../proofs/farm/README.md) |
 
-All six VM suites passed in both token orders for the address-bound v3 binaries. The price test kept publishing after a rapid reversal. In the 3 SOL buyback test, the full 0.025 SOL installment failed the minimum output check. The smaller 0.020091083 SOL trade burned 628.123924 reBase.
+Recheck using Lean 4.36.0 with the standard library from the repository root.
+
+```sh
+python3 -B proofs/replay.py "$(lean --print-prefix)/bin/lean" observer rates router farm
+```
+
+Each proof applies to its mathematical model under the listed assumptions. Matching program bytes identify the release. The receipts do not establish equivalence to the Rust or sBPF implementation. Solana runtime calls, external venues and economic outcomes require separate review.
+
+The release tests included 32 local launches with 40 SOL accepted. Contributor allocations were 10%, 51.28%, 58% and 60%. Each ran in both pool orientations, with no trade, an 8 SOL buy, a 1,234 token sell and both trades before adoption. All completed LP handover and the first rebase.

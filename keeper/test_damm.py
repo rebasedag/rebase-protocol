@@ -18,6 +18,7 @@ from . import damm, live
 from .accounts import SYSVAR, Bank
 from .damm_state import (HIGH, LOW, POOL_TAG, POSITION_TAG, Q, START, UNIT, Pool, buy_amount,
                          decode_pool, economic_supply, executable, observation_due, sale_amount, swap_output)
+from .launch import decode_sale
 from .protocol import (CP, LEAN, LOADER, SYSTEM, TOKEN, TOKEN_2022, V5, Refused,
                        Release, Snapshot, damm_pool, digest, pda)
 from .test_keeper import NOW, SLOT, RpcFixture, address
@@ -48,7 +49,7 @@ def wide(n):
     return n.to_bytes(16, "little")
 
 
-def sale_data(keys, market_hash, used=USED, opened=OPENED):
+def sale_data(keys, market_hash, used=USED, opened=OPENED, *, claims_x=CLAIMS_X, pool_x=LP_X, claimed=10):
     raw = bytearray(744)
     bump = Pubkey.find_program_address([b"auth", bytes(keys["launch"])], LEAN)[1]
     raw[:16] = b"LLAUNCH1" + bytes([bump, 0, 3, 2, 6, 9, 0, 0])
@@ -57,10 +58,11 @@ def sale_data(keys, market_hash, used=USED, opened=OPENED):
     raw[112:176] = bytes(address()) * 2
     pack_into("<6Q", raw, 176, opened-200_000, opened-100_000, opened-1, opened+172_799,
               used // 2, used)
-    pack_into("<12Q", raw, 224, CLAIMS_X, LP_X, 0, 15_768_000,
-              used+124, 5, used, opened, 1, 10, 0, 10_000_000)
+    pack_into("<12Q", raw, 224, claims_x, pool_x, 0, 15_768_000,
+              used+124, 5, used, opened, 1, claimed, 0, 10_000_000)
     raw[320:352] = bytes(keys["pool"])
-    pack_into("<B7xQB7xQB7xQ", raw, 352, 2, LP_X, 1, 9_000 * UNIT, 1, 1_000 * UNIT)
+    part = claims_x // 10
+    pack_into("<B7xQB7xQB7xQ", raw, 352, 2, pool_x, 1, claims_x - part, 1, part)
     pack_into("<I", raw, 356, 30_000_000)
     dest, bump = Pubkey.find_program_address([b"mint"], keys["market"])
     pack_into("<QQBBBB", raw, 448, 9500, 0, 1, 0, 4, bump)
@@ -582,19 +584,41 @@ class DammRpcTests(DammFixture):
                     self.assertIn(reason, err)
         self.assertFalse(any(r["method"] == "simulateTransaction" for r in self.requests))
 
-    def test_exact_opening_split_and_full_claims(self):
-        raw = bytearray(base64.b64decode(self.rows["launch"]["data"][0]))
-        pack_into("<Q", raw, 296, CLAIMS_X)
-        self.put("launch", LEAN, raw)
-        self.assertIn("observe", Bank(self.release, self.k, SLOT, self.rows).snapshot("observe")[2])
+    def test_sale_accepts_positive_allocations_and_caps_claims_at_buyer_amount(self):
+        market = self.release.code["market"]
+        for buyers in (1, CLAIMS_X, 51_280 * UNIT, START - 1):
+            with self.subTest(buyers=buyers):
+                raw = sale_data(self.k, market, claims_x=buyers, pool_x=START-buyers, claimed=buyers)
+                self.assertEqual(decode_sale(self.k, raw, market, LAST).pool_quote, 2_850_000_000)
+                raw = raw[:296] + pack("<Q", buyers + 1) + raw[304:]
+                with self.assertRaisesRegex(Refused, "claims"):
+                    decode_sale(self.k, raw, market, LAST)
 
-        # Even matching header and allocation totals must reject the previous split.
-        pack_into("<QQ", raw, 224, 51_280 * UNIT, 48_720 * UNIT)
-        pack_into("<Q", raw, 360, 48_720 * UNIT)
-        pack_into("<Q", raw, 376, 50_280 * UNIT)
-        self.put("launch", LEAN, raw)
-        with self.assertRaisesRegex(Refused, "wrong Lean split"):
-            Bank(self.release, self.k, SLOT, self.rows).snapshot("observe")
+    def test_reject_empty_allocations_and_wrong_totals_even_when_entries_match(self):
+        market = self.release.code["market"]
+        for buyers, pool in ((0, START), (START, 0), (CLAIMS_X, LP_X-1), (CLAIMS_X, LP_X+1)):
+            raw = sale_data(self.k, market, claims_x=buyers, pool_x=pool, claimed=0)
+            with self.subTest(buyers=buyers, pool=pool), self.assertRaisesRegex(Refused, "wrong Lean split"):
+                decode_sale(self.k, raw, market, LAST)
+
+    def test_non_round_sale_checks_passive_share_and_pool_specific_dust(self):
+        # At sqrt price 1/4 this liquidity deposits 45,600.000040 X and 2.85 SOL.
+        initial = 210_292_882_636_143_078_134_406_856_318
+        self.positions(initial)
+        self.put("pool", CP, pool_data(self.k, 2*Q, initial, Q//4))
+        # The dust limit uses the allocation including the undeposited units.
+        for dust in (0, 456_004, 456_005):
+            pool = 45_600_000_040 + dust
+            raw = sale_data(self.k, self.release.code["market"], claims_x=START-pool,
+                            pool_x=pool, claimed=START-pool)
+            self.put("launch", LEAN, raw)
+            bank = Bank(self.release, self.k, SLOT, self.rows)
+            with self.subTest(dust=dust):
+                if dust <= 456_004:
+                    self.assertIn("observe", bank.snapshot("observe")[2])
+                else:
+                    with self.assertRaisesRegex(Refused, "passive share"):
+                        bank.snapshot("observe")
 
     def test_reject_invalid_finalization_or_economics(self):
         launch = self.rows["launch"]
@@ -606,6 +630,8 @@ class DammRpcTests(DammFixture):
                 (216, pack("<Q", USED-1), "raise"), (256, pack("<Q", USED-1), "raise"),
                 (272, pack("<Q", USED-1), "raise"), (288, pack("<Q", 125), "claims"),
                 (296, pack("<Q", CLAIMS_X + 1), "claims"), (304, pack("<Q", 1), "claims"),
+                (240, pack("<Q", 1), "split"), (360, pack("<Q", LP_X-1), "split"),
+                (400, pack("<B7xQ", 3, 1), "split"), (400, pack("<B7xQ", 4, 1), "split"),
                 (352, b"\x05", "allocation"), (408, pack("<Q", 1), "allocation"),
                 (448, pack("<Q", 9499), "split"), (464, b"\0", "authority"),
                 (600, b"\1", "raise"), (601, b"\0", "unlocked")):

@@ -2,15 +2,15 @@
   "cluster": "mainnet-beta",
   "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
   "commitment": "finalized",
-  "verification_slot": 484065259,
+  "verification_slot": 484078982,
   "programs": {
     "market": {
       "program": "HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya",
       "programdata": "9yjtwQUnhtsdtkbARzNB2KmJHrDd6cWCS1QpXU6mwstE",
-      "deployed_slot": 484065196,
-      "signature": "3Gh5qpSAmrjWzxS8g2RhDHKMeLEdBa2fCXwsUvGJRv7qkbnuNC8ozMVvFzB7C9e4Bo9Fk5cU34h81G5tKUcdUaw9",
+      "deployed_slot": 484078334,
+      "signature": "5XnSvjsBdnztU2sCYc4TRkmDLRtD1NZDwhyMBRz5thChkyqDLBXtXnGGKhMzbjihSc3FRqZPYVFjbLovdyJkGBqL",
       "bytes": 219256,
-      "sha256": "69117f3751144e77b2de207e50481c063ef33e9982f07ed595adb1590b3b9a3a",
+      "sha256": "0d9e60b0fd274103ddc92303f8ebec9f0e266ab1758f330c456a8b3a68b93fec",
       "upgrade_authority_at_deployment": "4Q48SakfFLW1uhkuDRBz1KQFa5oY18si7VXbJ9zm3Yxj"
     },
     "observer": {

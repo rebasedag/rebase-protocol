@@ -6,18 +6,20 @@
 
 <p align="center"><strong>Elastic supply and permissionless SOL farming on Solana.</strong></p>
 <p align="center">
-  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
-  <a href="docs/protocol.md">Protocol rules</a> &nbsp;·&nbsp;
-  <a href="config/README.md">Mainnet addresses</a> &nbsp;·&nbsp;
-  <a href="keeper/README.md">Keeper guide</a> &nbsp;·&nbsp;
+  <a href="https://rebase.ag">Website</a> &nbsp;Â·&nbsp;
+  <a href="https://x.com/reBasedefi">X</a> &nbsp;Â·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;Â·&nbsp;
+  <a href="docs/protocol.md">Protocol rules</a> &nbsp;Â·&nbsp;
+  <a href="config/README.md">Mainnet addresses</a> &nbsp;Â·&nbsp;
+  <a href="keeper/README.md">Keeper guide</a> &nbsp;Â·&nbsp;
   <a href="docs/testing.md">Build and test</a>
 </p>
 
 ## Mainnet deployment
 
-[Router](https://explorer.solana.com/tx/3Gh5qpSAmrjWzxS8g2RhDHKMeLEdBa2fCXwsUvGJRv7qkbnuNC8ozMVvFzB7C9e4Bo9Fk5cU34h81G5tKUcdUaw9) and [observer](https://explorer.solana.com/tx/2ibBzKsQGKKCfB2N18pB5iDXdVEJKk5g4vYEd69t27dJzuJRsdWmp4ZC8nQ6UdEMSPbPQiHJNWsRybhbDS51m2ZB) were deployed with upgrade authority retained. The [deployment record](config/deployment.json) lists their slots, exact executable hashes and program accounts. Farm activation requires a separate sale and pool handover.
+The [mainnet mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued **100,000 reBase** to the launching wallet. The [router upgrade](https://explorer.solana.com/tx/5XnSvjsBdnztU2sCYc4TRkmDLRtD1NZDwhyMBRz5thChkyqDLBXtXnGGKhMzbjihSc3FRqZPYVFjbLovdyJkGBqL) supports flexible launch allocations. Both programs remain upgradeable. Farm activation requires a separate sale and pool handover. See the [deployment record](config/deployment.json) for the latest recorded router and observer status.
 
-At launch, 10,000 tokens go to contributors and 90,000 to liquidity. With 95% of accepted SOL in the pool, the [opening pool price](docs/protocol.md) is about **89.44% below** the contribution price.
+The [launch terms](docs/protocol.md#launch-and-handover) divide the full supply between contributors and the pool. Both allocations must be positive. The sale sets their proportions. The pool also receives 95% of accepted SOL, rounded down.
 
 ## How it works
 
@@ -60,6 +62,8 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1`. The [bui
 
 The [offline builder](docs/testing.md#reproduce-the-mainnet-binaries) pins the compiler and builds both programs twice. The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
 
-This repository contains source code and local tests. A source checkout alone cannot establish the identity, upgrade authority or balances of a deployed program. Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable independently before using a deployment.
+Lean Directory lists the [router](https://leanclient.app/p/HxfTvwGHNXTeZL91YRoJ13LseDE5M4bHdxZSK7s7V2Ya/mainnet-beta) and [observer](https://leanclient.app/p/3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs/mainnet-beta). The [four accepted model proofs](docs/testing.md#lean-model-proofs) cover pricing, rates, settlement, treasury accounting, flexible launch allocations and farming. Their scope is limited to the stated models.
+
+Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable and its upgrade authority independently before using a deployment.
 
 [MIT license](LICENSE)

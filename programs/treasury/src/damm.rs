@@ -346,6 +346,11 @@ fn change(
 const LAUNCH: Key = Key::from_str_const("9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs");
 const ATA: Key = Key::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 
+// Validate the original sale record, never the reserves after trading.
+fn valid_allocations(contributors: u64, pool: u64) -> bool {
+    contributors > 0 && pool > 0 && contributors.checked_add(pool) == Some(START)
+}
+
 #[inline(never)]
 fn sale_nft(pid: &Key, sale: &AccountInfo, issuer: &Key) -> Result<Key, E> {
     require(
@@ -353,6 +358,15 @@ fn sale_nft(pid: &Key, sale: &AccountInfo, issuer: &Key) -> Result<Key, E> {
         INVALID,
     )?;
     let d = sale.try_borrow_data()?;
+    // The finalized record is already borrowed and length-checked. Decode
+    // the fields from that same record without borrowing it for every read.
+    let record: &[u8; 744] = (&d[..]).try_into().map_err(|_| INVALID)?;
+    macro_rules! amount {
+        ($offset:literal) => {
+            u64::from_le_bytes(record[$offset..$offset + 8].try_into().map_err(|_| INVALID)?)
+        };
+    }
+    let accepted = amount!(272);
     let (_, bump) = Key::find_program_address(&[b"mint"], pid);
     require(
         &d[..8] == b"LLAUNCH1"
@@ -360,21 +374,19 @@ fn sale_nft(pid: &Key, sale: &AccountInfo, issuer: &Key) -> Result<Key, E> {
             && &d[16..48] == X.as_ref()
             && d[80..112] == [0; 32]
             && &d[320..352] == PAIR.as_ref()
-            // Finalized Lean allocations, in millionths. Trading changes the live pool balances.
-            && read(sale, 224)? == 10_000_000_000
-            && read(sale, 232)? == 90_000_000_000
-            && read(sale, 240)? == 0
-            && read(sale, 456)? == 0
-            && read(sale, 448)? == 9500
-            && read(sale, 272)? > 0
-            && read(sale, 272)? == read(sale, 256)?.min(read(sale, 216)?)
-            && read(sale, 272)? >= read(sale, 208)?
+            && valid_allocations(amount!(224), amount!(232))
+            && amount!(240) == 0
+            && amount!(456) == 0
+            && amount!(448) == 9500
+            && accepted > 0
+            && accepted == amount!(256).min(amount!(216))
+            && accepted >= amount!(208)
             && d[464..468] == [1, 0, 4, bump]
             && &d[472..504] == pid.as_ref()
             && &d[536..568] == issuer.as_ref()
             && &d[568..572] == b"mint"
             && d[600..606] == [0, 1, 0, 0, 0, 0]
-            && read(sale, 606)? == 3_000_000
+            && amount!(606) == 3_000_000
             && d[614..644] == [0; 30]
             && &d[644..676] == issuer.as_ref()
             && d[676..712] == [0; 36],
@@ -716,6 +728,18 @@ pub fn tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn launch_split_conserves_every_base_unit() {
+        for buyers in [1, 10_000_000_000, 51_280_000_000, 52_630_000_001, START - 1] {
+            assert!(valid_allocations(buyers, START - buyers));
+            assert!(!valid_allocations(buyers, START - buyers - 1));
+            assert!(!valid_allocations(buyers, START - buyers + 1));
+        }
+        assert!(!valid_allocations(0, START));
+        assert!(!valid_allocations(START, 0));
+        assert!(!valid_allocations(u64::MAX, START + 1));
+    }
+
     #[test]
     fn sale_uses_pending_and_only_reduces_for_liquidity_or_price() {
         let q = 1u128 << 64;

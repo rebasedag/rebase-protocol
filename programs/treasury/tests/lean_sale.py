@@ -220,9 +220,12 @@ def _send(vm, label, signers, instructions, *, table=None, error=None):
 class Sale:
     """Single-use fixture on a fresh mint. Individual stages are exposed for tests."""
 
-    def __init__(self, vm, router, mint, payer=None, *, recipient=None):
+    def __init__(self, vm, router, mint, payer=None, *, recipient=None, contributors=BUYERS):
         if not __debug__:
             raise RuntimeError("Lean fixture requires Python assertions")
+        if not 0 < contributors < SUPPLY:
+            raise ValueError("two positive token allocations required")
+        self.buyers, self.pool_x = contributors, SUPPLY - contributors
         self.vm, self.router, self.x = vm, router, mint
         self.recipient, self.bump = Pubkey.find_program_address([b"mint"], router)
         if recipient is not None and recipient != self.recipient:
@@ -279,7 +282,7 @@ class Sale:
         terms = bytearray(304)
         terms[:46] = pack("<BB5Q4B", 0, self.auth_bump, END - DAY, END, soft, hard,
                           9500, 1, 0, 4, self.bump)
-        terms[46:82] = pack("<BQBQBQBQ", 1, BUYERS, 2, POOL_X, 3, 0, 4, 0)
+        terms[46:82] = pack("<BQBQBQBQ", 1, self.buyers, 2, self.pool_x, 3, 0, 4, 0)
         terms[100:168] = bytes(self.router) + self.digest + b"mint"
         terms[197] = 1
         terms[202:210] = pack("<Q", FEE)
@@ -310,7 +313,7 @@ class Sale:
         assert d[:16] == b"LLAUNCH1" + bytes([self.auth_bump, 0, 3, 1, 6, 9, 0, 0])
         assert d[16:80] == bytes(self.x) + bytes(self.vault)
         assert d[176:248] == pack("<9Q", END - 2 * DAY, END - DAY, END, END + 2 * DAY,
-                                  soft, hard, BUYERS, POOL_X, 0)
+                                  soft, hard, self.buyers, self.pool_x, 0)
         assert d[448:468] == pack("<QQ4B", 9500, 0, 1, 0, 4, self.bump)
         assert d[472:568] == bytes(self.router) + self.digest + bytes(self.recipient)
         assert d[568:600] == b"mint".ljust(32, b"\0") and d[600:708] == terms[196:]
@@ -353,7 +356,7 @@ class Sale:
         keys = _terms(self.x, self.recipient, passive)
         original_nft = pda(CP, b"position_nft_account", passive)
         pool_y = accepted * 9500 // 10_000
-        liq, sqrt = damm_liquidity(*_ordered(POOL_X, pool_y))
+        liq, sqrt = damm_liquidity(*_ordered(self.pool_x, pool_y))
         vault_a, vault_b = _ordered(keys["rx"], keys["ry"])
         # LP destination and protocol recipient are the same account (#22 and #27).
         ix = Instruction(LEAN, bytes([4, QUOTE_FIRST]) + liq.to_bytes(16, "little") + sqrt.to_bytes(16, "little"), [
@@ -388,7 +391,7 @@ class Sale:
         remainder = accepted - pool_y - fee
         assert remainder == int(accepted % 20 != 0)
         assert tuple(a - b for a, b in zip(balances(), before)) == (fee // 2, fee - fee // 2, remainder)
-        assert _amount(vm, self.protocol_x) == 0 and _amount(vm, self.vault) == BUYERS
+        assert _amount(vm, self.protocol_x) == 0 and _amount(vm, self.vault) == self.buyers
         assert vm.get_account(quote) is None
         assert _amount(vm, original_nft, TOKEN_2022) == 0
         self.check_mint(self.recipient)
@@ -405,10 +408,10 @@ class Sale:
         assert _number(pool, 424, 16) == LOW and _number(pool, 440, 16) == HIGH
         assert _number(pool, 472) == END and pool[480:487] == bytes([1, 0, 0, 0, 0, 1, 1])
         assert _number(pool, 360, 16) == liq > 0 and not any(pool[552:568])
-        assert pool[680:697] == pack("<QQB", *_ordered(POOL_X, pool_y), 1)
+        assert pool[680:697] == pack("<QQB", *_ordered(self.pool_x, pool_y), 1)
         x, y = _inventory(liq, sqrt)
-        assert 0 <= POOL_X - x <= 1 and 0 <= pool_y - y <= 1
-        for key, mint, amount in [(keys["rx"], self.x, POOL_X), (keys["ry"], WSOL, pool_y)]:
+        assert 0 <= self.pool_x - x <= 1 and 0 <= pool_y - y <= 1
+        for key, mint, amount in [(keys["rx"], self.x, self.pool_x), (keys["ry"], WSOL, pool_y)]:
             vault = _data(vm, key, TOKEN, 165)
             assert vault[:72] == bytes(mint) + bytes(POOL_AUTH) + pack("<Q", amount)
         pos = _data(vm, keys["passivePosition"], CP, 408)
@@ -428,7 +431,7 @@ class Sale:
         dest = pda(ATA, user, TOKEN, self.x)
         d = self.state()
         amount, raised = _number(raw, 72), _number(d, 256)
-        share = amount * BUYERS // raised
+        share = amount * self.buyers // raised
         excess = amount * (raised - _number(d, 272)) // raised
         balance = vm.get_balance(user) + vm.get_balance(receipt)
         ix = Instruction(LEAN, b"\x05", [
@@ -490,7 +493,8 @@ class Sale:
         self.claimers.pop(receipt)
 
 
-def launch(vm, router, mint, payer=None, *, accepted=ACCEPTED, recipient=None, buyer=None):
+def launch(vm, router, mint, payer=None, *, accepted=ACCEPTED, recipient=None, buyer=None,
+           contributors=BUYERS):
     """Return the launch Pubkey after Finalize and claims. Caps are local test inputs.
 
     Pass an already loaded router, the X mint pubkey and optionally a funded
@@ -501,11 +505,12 @@ def launch(vm, router, mint, payer=None, *, accepted=ACCEPTED, recipient=None, b
     """
     if accepted < 10_000_000:
         raise ValueError("minimum request is 0.01 SOL")
-    s = Sale(vm, router, mint, payer, recipient=recipient)
+    s = Sale(vm, router, mint, payer, recipient=recipient, contributors=contributors)
     s.announce(accepted // 2, accepted * 2)
     s.clock(END - DAY)
     # Use one receipt for odd totals to avoid stranding a base unit in claim floors.
-    amounts = [accepted // 2] * 2 if accepted >= 20_000_000 and accepted % 2 == 0 else [accepted]
+    halves = accepted >= 20_000_000 and accepted % 2 == 0 and contributors % 2 == 0
+    amounts = [accepted // 2] * 2 if halves else [accepted]
     receipts = [s.contribute(amount) for amount in amounts]
     assert s.state()[256:272] == pack("<QQ", accepted, len(receipts))
     s.clock(END)
@@ -513,10 +518,10 @@ def launch(vm, router, mint, payer=None, *, accepted=ACCEPTED, recipient=None, b
     s.finalize(accepted)
     for receipt in receipts:
         s.claim(receipt, buyer=buyer)
-    assert s.state()[264:312] == pack("<6Q", 0, accepted, END, 0, BUYERS, 0)
+    assert s.state()[264:312] == pack("<6Q", 0, accepted, END, 0, contributors, 0)
     assert _amount(vm, s.vault) == 0
     if buyer is not None:
-        assert _amount(vm, pda(ATA, buyer.pubkey(), TOKEN, mint)) == BUYERS
+        assert _amount(vm, pda(ATA, buyer.pubkey(), TOKEN, mint)) == contributors
     assert vm.get_balance(s.sale) == _number(s.state(), 312)
     return s.sale
 
@@ -528,7 +533,7 @@ def _fixture():
     c.slot, c.unix_timestamp = 500_000_000, END
     if "--bound" in sys.argv:
         from programs.bindings import keys_for_build
-        keys = keys_for_build((Path(__file__).resolve().parents[3]/'config'/'mainnet.json').read_bytes())
+        keys = keys_for_build((Path(__file__).resolve().parents[3]/'.local'/'addresses.json').read_bytes())
         router,x=keys['ROUTER'],keys['X']
         filename="rebase-bound-treasury.so"
         c.epoch=1100

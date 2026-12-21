@@ -44,14 +44,14 @@ The v5 manifest is one JSON object with exactly these fields. The CLI requires `
 | Field | Value |
 |---|---|
 | `cluster`, `abi` | `mainnet-beta`, `integrated-price520-v5` |
-| `market`, `observer` | Immutable integrated market and observer program IDs |
+| `market`, `observer` | Router and observer program IDs. The keeper requires both programs to have no upgrade authority. |
 | `x`, `pool` | Six-decimal classic SPL mint and customizable DAMM v2 X/wSOL pool |
 | `launch`, `lpKey` | Reviewed Lean launch account and the inherited position NFT mint at bytes 712–743 of its finalized record. Both are required base58 public keys. |
 | `fee_wallet` | Deposit fee recipient for collision checks only. Never queried or included in the transaction |
 | `code` | Object with exactly `market`, `observer`, `cp`. Values are lowercase SHA-256 hex of loader-v3 ProgramData from byte 45 to the end, including padding |
 | `cp_authority` | DAMM upgrade authority public key, or JSON null for immutable code |
 
-The CLI rejects lab identities. The local tests bind X to `[73; 32]`, the observer to `[77; 32]` and the market to the System PDA for `bungeefi-treasury-lab`. These IDs have no production meaning.
+The CLI rejects local fixture addresses. Check the [deployment record](../config/deployment.json) and verify the current ProgramData bytes and authorities on-chain before preparing a manifest.
 
 The [transport](rpc.py) verifies mainnet genesis, reads programs, ProgramData and accounts in one confirmed batch and checks Clock against the context slot. The two sale pins let the keeper fetch the inherited accounts in that same batch. Each subsequent poll enforces a nonregressing minimum slot. The endpoint sees the payer and simulated bytes and can fabricate responses. Program hashes, upgrade authorities and simulation are point-in-time checks.
 
@@ -59,11 +59,11 @@ Each transaction must fit the legacy 1,232-byte limit and contains one zero sign
 
 ## Lean launch and custody
 
-The keeper pins the [SOL custom split release](https://github.com/Lean-Client/lean-launch/blob/main/SPLIT.md) at `9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs` in code. It requires a frozen loader-v3 program and checks the [registered](https://github.com/Lean-Client/lean-launch/blob/main/scripts/fair-launch-releases.json) 68,152-byte ELF against SHA-256 `2e1c6ebdf14be80d924cc9d1a64f765898ba0b77d45dd5bee89496a3b53661ab`. Any remaining loader padding must be zero. The separate manifest pin for the immutable router must match the protocol digest at offset 504.
+The keeper pins the [SOL custom split release](https://github.com/Lean-Client/lean-launch/blob/main/SPLIT.md) at `9NEgTJH6AD3deyLiWstiSPJ81whV5FArjpXXmkV83fbs` in code. It requires a frozen loader-v3 program and checks the [registered](https://github.com/Lean-Client/lean-launch/blob/main/scripts/fair-launch-releases.json) 68,152-byte ELF against SHA-256 `2e1c6ebdf14be80d924cc9d1a64f765898ba0b77d45dd5bee89496a3b53661ab`. Any remaining loader padding must be zero. The router hash in the manifest must match the protocol digest at offset 504 of the sale record.
 
 Every poll, including observation during warmup, checks the [744-byte Lean record](https://github.com/Lean-Client/lean-launch/blob/main/web/INTERFACE.md#3-accounts) against the manifest. [Sale validation](launch.py) requires the Lean owner, `LLAUNCH1`, SOL quote, DAMM venue, finalized state 2, decimals 6/9, the reviewed X, pool and `lpKey`, a pro rata close, valid timing, accepted raise and claim totals, the router program and its canonical `mint` destination for both authority handovers. The keeper checks the unlocked NFT and static fee terms in the record and validates the corresponding DAMM accounts.
 
-- The original classic SPL supply is **100,000 X**. The six allocation entries must total 10,000 X for contributors, 90,000 X for the pool and zero team and protocol tokens. The router creates empty custody at tag 6 and adopts the position at tag 3. It never mints the genesis supply.
+- The contributor and pool amounts at offsets 224 and 232 must each be positive and sum to **100,000 X** (100,000,000,000 base units). The keeper sums the six allocation entries by kind and checks them against those amounts. Team and protocol token totals must be zero. The router creates empty custody at tag 6 and adopts the position at tag 3. It never mints the genesis supply.
 - The report shows `launch`, `lpKey` and `acceptedLamports = min(raised, hard)`, which must reach the positive soft cap. Caps come from the sale. For the pinned protocol handover, `poolQuoteLamports = floor(accepted × 9500 / 10000)` and `leanFeeLamports = floor(accepted / 20)`. Separate floors can leave one lamport at the protocol PDA, shown in `protocolRoundingLamports`. Lean may route up to 16 lamports of venue remainder to buyback.
 - [Bindings](protocol.py) derive the pool under `cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG` from `cpool` and the mints sorted by descending bytes. The vault seeds are `token_vault`, mint, pool. Pool authority and event use `pool_authority` and `__event_authority`. Each 408-byte DAMM position derives from `position` and its own NFT mint.
 
@@ -72,7 +72,7 @@ Every poll, including observation during warmup, checks the [744-byte Lean recor
 | Working | Router `position` PDA | DAMM `position_nft_account` PDA for that mint, 165 bytes | Router `lp` PDA |
 | Passive | Lean `lpKey`, called `passive` in the role map | Associated token account derived from holder, Token-2022 and `lpKey`, 170 bytes with ImmutableOwner | Router `mint` PDA |
 
-Both positions must be unlocked. Tag 3 leaves `floor(inherited L / 100)` passive and redeposits the rest into the working position subject to rounding. Lean does not record original L. The keeper checks whether the observed `passiveLiquidity` is consistent with the opening square root and the two original deposits. It inverts DAMM's rounded-up deposit equations allowing [Lean's settlement dust](https://github.com/Lean-Client/lean-launch/blob/ceab4d03d48d27b50e239faac96bb4fb71572347/LeanLaunch/Program.lean) of up to 487,200 X base units and 16 lamports. This bounds the original share. Exact historical L requires the finalization transaction. Current working liquidity can change and unrelated LPs may join.
+Both positions must be unlocked. Tag 3 leaves `floor(inherited L / 100)` passive and redeposits the rest into the working position subject to rounding. Lean does not record original L. The keeper checks whether the observed `passiveLiquidity` is consistent with the opening square root and the two original deposits. It inverts DAMM's rounded-up deposit equations allowing [Lean's settlement dust](https://github.com/Lean-Client/lean-launch/blob/ceab4d03d48d27b50e239faac96bb4fb71572347/LeanLaunch/Program.lean) of up to `floor(pool_x / 100000)` X base units and 16 lamports. Here `pool_x` is the pool allocation in base units from the finalized sale. Exact historical L requires the finalization transaction. Current working liquidity can change and unrelated LPs may join.
 
 ## DAMM v2 instructions
 

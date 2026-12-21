@@ -1,6 +1,6 @@
 # DAMM v2 router
 
-The v5 router links the [farm](../farm/README.md), controls the working position and accounts for treasury inventory. Tag 6 prepares custody without issuing tokens. Tag 3 adopts the finalized launch position and sets the first settlement timestamp. See the [protocol rules](../../docs/protocol.md) for the launch split and rates.
+The v5 router links the [farm](../farm/README.md), controls the working position and accounts for treasury inventory. Tag 6 prepares custody without issuing tokens. Tag 3 adopts the finalized launch position and sets the first settlement timestamp. The [launch record](../../docs/protocol.md#launch-and-handover) must allocate exactly 100,000 reBase between contributors and the pool, with a positive amount for each.
 
 ## LP settlement
 
@@ -38,4 +38,4 @@ A successful smaller buy consumes the turn and charges only the measured spend. 
 
 ## Verification
 
-Use the [offline builder](../release/build_sbf.py) with the [published inputs](../../docs/testing.md#reproduce-the-mainnet-binaries). Recipe `rebase-v5-sbf-1` remaps project and Cargo paths and fixes Rust metadata for the three local crates. Compare both stripped binaries and `build.json` across independent builds. Repeat the VM tests in both token orders on the exact bytes under review. Earlier hashes and replay results apply only to their original binaries.
+Use the [offline builder](../release/build_sbf.py) with the [published inputs](../../docs/testing.md#reproduce-the-mainnet-binaries). Recipe `rebase-v5-sbf-3` zero-fills any unused space in the router’s 219,256-byte payload before hashing. Compare both complete payloads and `build.json` across independent builds. Repeat the VM tests in both token orders on the exact bytes under review. See the [deployment record](../../config/deployment.json) for the latest recorded status.

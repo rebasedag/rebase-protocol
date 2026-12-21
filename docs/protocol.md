@@ -23,11 +23,19 @@ Settlement is permissionless after 120 seconds. Each call accounts for up to 300
 
 **Example.** With economic supply of 100,000 and a steady 30% drawdown, the burn rate is 3% per six hours. A 120-second interval at that rate calls for about 16.67 tokens. Each new interval uses the updated supply and price history.
 
+## Launch and handover
+
+The [router](../programs/treasury/src/damm.rs) reads the contributor and pool allocations from the finalized Lean sale record. Each must be positive and together they must equal **100,000 reBase** exactly (100,000,000,000 base units at six decimals). Team and protocol token allocations are zero. The sale fixes the amounts. Later trades and rebases can change pool inventory.
+
+Check the router hash in the [deployment record](../config/deployment.json) against the [build outputs](testing.md#expected-build-outputs). The [original router](testing.md#original-lean-model-proofs) accepts only its original allocation. The [handover validator](../programs/handover.py) preserves that restriction for the original hash.
+
+The sale distributes tokens pro rata. Accepted SOL is the smaller of the amount raised and the hard cap, and must reach the positive soft cap. The pool receives 95% and the launch fee takes 5%, each rounded down to whole lamports. The [keeper](../keeper/README.md#lean-launch-and-custody) checks the sale terms, claims and custody.
+
+**Opening price.** For `S` accepted SOL, `C` contributor tokens and `P` pool tokens, the average contribution price is `S / C` SOL per token. The opening pool price is approximately `0.95 × S / P`, before rounding and trades. The ratio between the two prices depends on the sale allocation.
+
+The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked. The DAMM v2 pool charges a static 30 basis points on the output token in either direction.
+
 ## Liquidity and repricing
-
-The [handover](../programs/treasury/src/bootstrap.rs) expects 100,000 initial tokens. Contributors receive 10,000 and the pool receives 90,000. The launch allocates 95% of accepted SOL to the pool and 5% to the launch fee, subject to integer rounding. The router’s `mint` PDA receives mint authority and the original position NFT. It keeps 1% of inherited liquidity in that position, rounded down, and puts the remaining liquidity into a working position controlled by its `lp` PDA, subject to rounding. Both positions are unlocked.
-
-**Opening price.** For 100 SOL accepted, contributors pay 0.01 SOL per token on average. The pool opens with 95 SOL and 90,000 tokens, or about 0.001056 SOL per token. That is **89.44% below** the contribution price before trades, fees on swaps or slippage. The ratio is the same for other raise sizes apart from rounding. The 10/90 split applies only at settlement. Trades and rebases change pool inventory afterward.
 
 [Tag 2](../keeper/README.md#damm-v2-instructions) requires 21 accounts. Pass the observer’s read-only `observations` PDA (303 bytes, `DAMMOBS1`) immediately before writable `farm`. Its latest sample timestamp must match the publication time. Missing or invalid history fails the transaction.
 
@@ -42,7 +50,7 @@ On execution, withdrawal, the full adjustment, any corrective swap and redeposit
 
 ## Treasury
 
-Ten percent of each gross rebase mint accrues to the treasury. Fractional tenths of a base unit carry across mints. The remaining 90% goes to working liquidity.
+Later rebase mints follow a separate rule. Ten percent of each gross rebase mint accrues to the treasury. Fractional tenths of a base unit carry across mints. The remaining 90% goes to working liquidity.
 
 Sales require a filtered price strictly above 95% of the running high. At or below 80% of that high, buybacks can spend accounted sale proceeds and burn the measured purchase. Each action has its own 15-minute cooldown. Neither uses farm deposits.
 

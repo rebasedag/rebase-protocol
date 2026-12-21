@@ -6,7 +6,7 @@ from solders.transaction import Transaction
 from solders.transaction_metadata import FailedTransactionMetadata
 from lean_sale import Sale, _fixture, END, DAY, SOL, SYSTEM, addresses
 from programs.handover import (validate_announcement, validate_escrow_handoff, check_destination,
-                               lp_rent, setup_instructions, TOKEN)
+                               lp_rent, setup_instructions, TOKEN, ORIGINAL_ROUTER, LAUNCH_SUPPLY)
 from keeper.protocol import damm_addresses
 
 
@@ -32,12 +32,28 @@ def main():
         return validate_announcement(ix,router,mint,s.digest,soft=SOL,hard=2*SOL)
     ix=s.announcement
     assert accept(ix)==s.recipient
-    # A different allocation can sum to 100,000 but cannot initialize this router.
-    for other in (51_280, 52_630, 9_999, 10_001):
-        wrong=bytearray(ix.data)
-        wrong[47:55]=(other*10**6).to_bytes(8,'little')
-        wrong[56:64]=((100_000-other)*10**6).to_bytes(8,'little')
-        rejected(accept,Instruction(ix.program_id,bytes(wrong),ix.accounts))
+    def split(buyers, pool, digest=s.digest, extra=None):
+        data=bytearray(ix.data)
+        data[47:55]=buyers.to_bytes(8,'little')
+        data[56:64]=pool.to_bytes(8,'little')
+        data[132:164]=digest
+        if extra is not None:
+            data[extra]=1
+        return Instruction(ix.program_id,bytes(data),ix.accounts)
+    for buyers in (1, 51_280_000_000, 52_630_000_001, 9_999_000_000, LAUNCH_SUPPLY-1):
+        pool=LAUNCH_SUPPLY-buyers
+        assert accept(split(buyers,pool))==s.recipient
+        rejected(accept,split(buyers,pool-1))
+        rejected(accept,split(buyers,pool+1))
+    for buyers in (0,LAUNCH_SUPPLY):
+        rejected(accept,split(buyers,LAUNCH_SUPPLY-buyers))
+    for offset in (65,74):
+        rejected(accept,split(1,LAUNCH_SUPPLY-1,extra=offset))
+    def original(buyers):
+        return validate_announcement(split(buyers,LAUNCH_SUPPLY-buyers,ORIGINAL_ROUTER),
+                                     router,mint,ORIGINAL_ROUTER,soft=SOL,hard=2*SOL)
+    assert original(LAUNCH_SUPPLY//10)==s.recipient
+    rejected(original,LAUNCH_SUPPLY//10+1)
     def handoff(batch):
         return validate_escrow_handoff(batch,router,mint,s.digest,soft=SOL,hard=2*SOL,
             now=END-2*DAY,window=(END-DAY,END))

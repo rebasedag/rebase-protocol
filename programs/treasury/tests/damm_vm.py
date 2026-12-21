@@ -40,7 +40,7 @@ if REHEARSAL:
     sys.path.insert(0,str(ROOT/'programs'))
     from bindings import dummy_keys, keys_for_build
     if BOUND:
-        binding = keys_for_build((ROOT/'config'/'mainnet.json').read_bytes())
+        binding = keys_for_build((ROOT/'.local'/'addresses.json').read_bytes())
         MARKET, READER, X, FEE = (binding[k] for k in ('ROUTER','OBSERVER','X','FEE_WALLET'))
     else:
         roles=dummy_keys()
@@ -59,7 +59,8 @@ def pinned(name, digest):
 
 
 class Lab:
-    def __init__(self, quiet=False, *, accepted=51_280_000_000, pre_adopt=None, claimed=False):
+    def __init__(self, quiet=False, *, accepted=51_280_000_000, pre_adopt=None, claimed=False,
+                 contributors=None):
         self.quiet=quiet
         self.counts={}
         self.compute={}
@@ -68,7 +69,10 @@ class Lab:
         user = self.user.pubkey()
         import lean_sale
         vm.add_program_from_file(MARKET,str(TEMP/router_file))
-        sale = lean_sale.launch(vm, MARKET, X, accepted=accepted, **({'buyer': self.user} if claimed else {}))
+        if contributors is None:
+            contributors = lean_sale.BUYERS
+        sale = lean_sale.launch(vm, MARKET, X, accepted=accepted, contributors=contributors,
+                                buyer=self.user if claimed else None)
         received = lean_sale.addresses(vm,sale)
         self.reverse = lean_sale.QUOTE_FIRST
         k = self.k = damm.addresses(MARKET, READER, X, self.payer.pubkey(), sale, received['passive'])
@@ -88,7 +92,7 @@ class Lab:
         rent=vm.minimum_balance_for_rent_exemption(165)
         for role,owner,mint,balance in [('ux','user','x',0),('uy','user','y',2_000_000*SOL)]:
             if claimed and mint=='x':
-                assert self.bal('ux')==lean_sale.BUYERS
+                assert self.bal('ux')==contributors
                 continue
             tail = u(1,4)+u(rent)+bytes(44) if mint=='y' else bytes(56)
             raw=bytes(k[mint])+bytes(k2[owner])+u(balance)+bytes(36)+b'\x01'+tail
@@ -374,7 +378,8 @@ def shared():
 def launch_checks():
     def before(m):
         # Invalid records are rejected before touching the inherited liquidity.
-        for role,offset in [('launch',11),('launch',16),('launch',224),('launch',320),
+        for role,offset in [('launch',11),('launch',16),('launch',224),('launch',232),
+                            ('launch',240),('launch',456),('launch',448),('launch',320),
                             ('launch',464),('launch',472),('launch',536),('launch',601),
                             ('launch',644),('launch',712),('passiveNFTAccount',32),
                             ('passivePosition',184),('pool',480),('pool',424)]:
@@ -410,7 +415,18 @@ def launch_checks():
         assert m.sp()>origin if m.reverse else m.sp()<origin
         m.trade(SOL)
         assert m.sp()<origin if m.reverse else m.sp()>origin
-    print('PASS multiple raises including odd lamports, mint before first secondary trade, recovery')
+    # Settle the actual Lean sale, claim, adopt both DAMM positions and rebase.
+    for contributors in (9_999_999_999, 10_000_000_001, 51_280*UNIT, 52_630*UNIT, 90_000*UNIT):
+        m=Lab(quiet=True, claimed=True, accepted=30*SOL, contributors=contributors)
+        assert m.bal('ux') == contributors
+        assert m.bal('rx') + m.read('tick',18) == START - contributors
+        m.clock(300)
+        price=m.price()
+        m.publish(price,price,price)
+        origin=m.sp()
+        m.settle(START*300//21600000)
+        assert m.sp()>origin if m.reverse else m.sp()<origin
+    print('PASS flexible splits, odd lamports, mint before first secondary trade, recovery')
 
 
 if __name__=='__main__':
