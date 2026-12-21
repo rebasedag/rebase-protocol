@@ -17,6 +17,8 @@ The router fixes the LP fee recipient in [the claim instruction](../programs/tre
 
 ## Deployment record
 
+[Both programs were finalized](https://explorer.solana.com/tx/2L1n2JWvNTSEsWyKchnX5o9VRjesB8YXyoX4WdWCXBVLf3KQNGT3NcrpoLPNqx16J7taWCfHM3xJLRqLUZwUUXfH) at slot 484,337,082. The historical `upgrade_authority_at_deployment` field records the signer at the last code upgrade. The latest `finalization.upgrade_authorities` values are both null. This transaction left the token mint authority unchanged.
+
 See [deployment.json](deployment.json) for the latest recorded program slots, hashes and authority information. The [mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued 100,000 [reBase](https://explorer.solana.com/address/2ZBXLa8ystgZ6rzNR2RJYWyDXLWXGnxmfcbrjengbase) to the launching wallet. The [sale and handover](../docs/protocol.md#launch-and-handover) are separate steps.
 
 | Program | Initial deployment slot | Program ID |

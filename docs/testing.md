@@ -144,7 +144,7 @@ The [keeper manifest](../keeper/README.md#release-contract) separately identifie
 
 ## Lean model proofs
 
-The [router](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) and [observer](https://explorer.solana.com/tx/EXWAQYDkn6YqWq1uWzjHmGW79KeCGYHT37mMoNk95frwGvbhNvtdhaZf7rLRemTBKsBrXcux9USprLdLD1vwmMP) were upgraded with both authorities retained. Lean Client matched each attached payload to its mainnet program. The packages use the [public sources](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a) with the observer padded to its on-chain allocation. The current builder applies that padding automatically.
+The [router](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) and [observer](https://explorer.solana.com/tx/EXWAQYDkn6YqWq1uWzjHmGW79KeCGYHT37mMoNk95frwGvbhNvtdhaZf7rLRemTBKsBrXcux9USprLdLD1vwmMP) were upgraded, then [permanently finalized together](https://explorer.solana.com/tx/2L1n2JWvNTSEsWyKchnX5o9VRjesB8YXyoX4WdWCXBVLf3KQNGT3NcrpoLPNqx16J7taWCfHM3xJLRqLUZwUUXfH). Both accounts had no upgrade authority at slot 484,337,087. Their complete program bytes matched the public builds before and after finalization. Lean Client matched each attached payload to its mainnet program. The packages use the [public sources](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a) with the observer padded to its on-chain allocation. The current builder applies that padding automatically.
 
 | Lean Client receipt | Statements, solutions and assumptions |
 | --- | --- |

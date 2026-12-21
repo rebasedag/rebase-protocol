@@ -19,7 +19,7 @@
 
 [Router](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2zhMoTzu432BzHvzxrLzcCGmebR98iYQnWSsUkLoePFqjBwsvsyrn) and [observer](https://explorer.solana.com/tx/EXWAQYDkn6YqWq1uWzjHmGW79KeCGYHT37mMoNk95frwGvbhNvtdhaZf7rLRemTBKsBrXcux9USprLdLD1vwmMP) now read the fee settings selected at launch. The router supports SOL-only collection and permissionless [LP fee claims](programs/lp_fees.py).
 
-The [mainnet mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued **100,000 reBase** to the launching wallet. Both programs remain upgradeable. Farm activation requires a separate sale and pool handover. See the [deployment record](config/deployment.json) for the latest recorded router and observer status.
+The [mainnet mint transaction](https://explorer.solana.com/tx/yZbq86VpoUdv3CP2KnjhvrAaXaG3facbpGdt8Ps7EKPgJaKuZDHJHU1LJYGtPYyPPgQmsVWp76xTaxxX1jSktQW) issued **100,000 reBase** to the launching wallet. Both reBase programs are **immutable**. [One transaction](https://explorer.solana.com/tx/2L1n2JWvNTSEsWyKchnX5o9VRjesB8YXyoX4WdWCXBVLf3KQNGT3NcrpoLPNqx16J7taWCfHM3xJLRqLUZwUUXfH) permanently removed both upgrade authorities at slot 484,337,082. The program hashes stayed the same. The external DAMM v2 program has its own upgrade authority. Farm activation requires a separate sale and pool handover. See the [deployment record](config/deployment.json) for the latest recorded router and observer status.
 
 The [launch terms](docs/protocol.md#launch-and-handover) divide the full supply between contributors and the pool. Both allocations must be positive. The sale sets their proportions. The pool also receives 95% of accepted SOL, rounded down.
 
