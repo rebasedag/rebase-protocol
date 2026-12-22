@@ -146,4 +146,6 @@ All caps, allocations, timing and fees in these tests are fixture inputs. The [k
 
 ## Lean model proofs
 
-The [four signed receipts and replay command](../config/superseded/dbff8e7/README.md#historical-lean-model-proofs) belong to the superseded program pair. The old farm model includes sale allocation and proceeds assumptions absent from the replacement’s creator and custody checks. The observer, rates and treasury receipts also identify earlier payloads. No receipt here covers the replacement binaries or proves equivalence between a model and compiled code.
+The [four current proofs](../proofs/README.md) include signed preflights, signed verdicts and replay instructions. Each preflight matched the attached executable to mainnet. The farm model checks original LP selection independently of sale allocations and proceeds. All four results are model-level. Equivalence to the compiled programs remains unproved.
+
+The [historical receipts](../config/superseded/dbff8e7/README.md#historical-lean-model-proofs) identify the previous program pair.

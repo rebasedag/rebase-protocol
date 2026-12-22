@@ -1,12 +1,8 @@
 # reBase router settlement and treasury accounting
 
-> **Superseded release.** This receipt belongs to the [previous program pair](../../config/superseded/dbff8e7/README.md#historical-lean-model-proofs). It does not cover the [replacement build](../../config/build.json).
-
-[Accepted Lean model proof](https://leanclient.app/proofs/bf153d2d63757a933aaa00c32fe82acfce4193d06bfe41bb75c6d1288e50bdca) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/router)
+Lean 4.36 model for frozen mainnet program `3KJ6NJxvb9oWT5xQ4XnNhnYfXVZ6QiMqztf1KV3nxfZN`. [Rust release](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f/programs). The attached 231,864-byte executable has SHA-256 `b1f1d4a73818cefc3f3e37883ce57bebaf3a663b507b8603230fb86083da5a48`. The executable identifies the deployment. The proof covers the mathematical properties below under the stated assumptions. Equivalence to the executable remains unproved.
 
 `Solution.target` proves the eight properties in `Bounty.Target` for a natural-number model of the DAMM v2 router using Lean 4.36.0 and Std. This revision covers the current fee in the treasury quote and minimum.
-
-The [prior signed receipt](https://leanclient.app/proofs/2d6ce2c972956797a5b5beb47da6990fdceecbf8d9eb1888274a41d9e1458fc7) covers the earlier seven-property model with a fixed 0.30% output fee and a minimum based on the gross filtered quote. Its statement SHA-256 is `fddfa11bce1260934fe5b7e7296d802d770346c88b6813de3744d7093a13c2ef`. The [archived sources](https://github.com/rebasedag/rebase-protocol/tree/fce23f5125724722886595f4cf98d7917b827567/proofs/router) reference rebase-protocol commit `642a6f068af41d5c1de9b2c8954f464806707e62` under `programs/treasury/src/`.
 
 X amounts are six-decimal base units. SOL amounts are lamports of wSOL. Prices are lamports per whole X. The pool root is Q64.64. In reverse order wSOL is token A. Economic supply sizes the rebase and sets both inventory floors. Physical supply tracks issuance and burns.
 
@@ -32,15 +28,3 @@ X amounts are six-decimal base units. SOL amounts are lamports of wSOL. Prices a
 Inputs represent decoded, authenticated observations, accepted timestamps and highs, reconciled supply, the final integrated exposure and direction, and valid pool and ledger data. The solver supplies the projected root and liquidity when reached. Successful effects assume the checked arithmetic, measured token and vault deltas, mint and burn operations, and dust readings required by Rust. The model uses exact wide products and integer division. It omits general machine-width and serialization checks.
 
 A committed tick includes a successful skip. A rejected trade is modeled as an unchanged state. This assumes atomic execution. The result does not establish feed validation, exposure accumulation, LP solver correctness, CPI behavior, account identity, rollback, deployment or correspondence between Lean, Rust and an executable. Farm accounting and launch handover are outside scope.
-
-## Local check
-
-Run in this directory with Lean 4.36.0 on PATH. The replay compiles the model, sanity checks, examples and solution in a temporary directory and checks axiom dependencies.
-
-```sh
-python3 -B ../replay.py "$(lean --print-prefix)/bin/lean" router
-```
-
-## Prior release scope
-
-The deployment associated with the prior receipt included flexible launch allocations. Its settlement and rate rules were unchanged from the cited revision. The allocation check is covered by a separate farm and handover model.

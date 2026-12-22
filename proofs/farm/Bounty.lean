@@ -2,67 +2,65 @@ import Std
 
 namespace Bounty
 
--- Candidate sale_nft checks. X is in millionths and SOL is in lamports.
+-- Mainnet farm. X is in millionths and SOL is in lamports.
 def start : Nat := 100_000 * 10 ^ 6
 def max64 : Nat := 2 ^ 64 - 1
 def max128 : Nat := 2 ^ 128 - 1
 
-structure Sale where
-  claims : Nat
-  liquidity : Nat
-  team : Nat
-  protocol : Nat
-  poolBps : Nat
-  raised : Nat
-  soft : Nat
-  hard : Nat
-  accepted : Nat
+-- Decoded fields for original_nft. Keys are opaque natural-number labels.
+-- creatorFor is the PDA computed from the receipt key and owner by the caller.
+structure Receipt where
+  executable : Bool
+  len : Nat
+  launchTag : Bool
+  status : Nat
+  token : Nat
+  pair : Nat
+  creatorFor : Nat
+  nft : Nat
+  terms : List Nat
 
--- The result of u64::checked_add on decoded u64 amounts.
-def checkedAdd64 (a b : Nat) : Option Nat :=
-  if a + b ≤ max64 then some (a + b) else none
+structure Venue where
+  token : Nat
+  pair : Nat
+  creator : Nat
+  issuer : Nat
 
-def validAllocations (buyers lp : Nat) : Prop :=
-  0 < buyers ∧ 0 < lp ∧ checkedAdd64 buyers lp = some start
+structure Custody where
+  pair : Nat
+  positionMint : Nat
+  tokenMint : Nat
+  owner : Nat
+  amount : Nat
+  delegated : Bool
+  closeAuthority : Bool
+  state : Nat
 
-def Sale.matchesTerms (s : Sale) : Prop :=
-  validAllocations s.claims s.liquidity ∧
-  s.team = 0 ∧ s.protocol = 0 ∧ s.poolBps = 9500 ∧
-  0 < s.accepted ∧ s.accepted = min s.raised s.hard ∧ s.soft ≤ s.accepted
+def selectNft (v : Venue) (r : Receipt) : Option Nat :=
+  if r.executable = false ∧ r.len = 744 ∧ r.creatorFor = v.creator ∧
+    r.launchTag = true ∧ r.status = 2 ∧ r.token = v.token ∧ r.pair = v.pair
+  then some r.nft else none
 
-def share (raised budget amount : Nat) := amount * budget / raised
-def paid (raised budget : Nat) (receipts : List Nat) :=
-  (receipts.map (share raised budget)).sum
+-- Projection of adopt and verify_position after address and layout checks.
+def bindPosition (v : Venue) (r : Receipt) (c : Custody) (fresh : Bool) : Option Nat :=
+  match selectNft v r with
+  | none => none
+  | some k =>
+    if fresh = true ∧ c.pair = v.pair ∧ c.positionMint = k ∧ c.tokenMint = k ∧
+       c.owner = v.issuer ∧ c.amount = 1 ∧ c.delegated = false ∧
+       c.state = 1 ∧ c.closeAuthority = false then some k else none
 
--- Characterize all accepted token rows by one free raw buyer amount.
--- This also requires acceptance of every interior split with valid SOL terms.
-def Allocation : Prop :=
-  (∀ buyers lp : Nat, validAllocations buyers lp ↔
-    0 < buyers ∧ 0 < lp ∧ buyers + lp = start) ∧
-  (∀ s : Sale, s.matchesTerms ↔
-    1 ≤ s.claims ∧ s.claims < 100_000_000_000 ∧
-    s.liquidity = 100_000_000_000 - s.claims ∧
-    s.team = 0 ∧ s.protocol = 0 ∧ s.poolBps = 9500 ∧
-    0 < s.accepted ∧ s.accepted = min s.raised s.hard ∧ s.soft ≤ s.accepted) ∧
-  (∀ raised budget amount : Nat, 0 < raised →
-    let x := share raised budget amount
-    x * raised ≤ amount * budget ∧ amount * budget < (x + 1) * raised) ∧
-  (∀ (s : Sale) (xs : List Nat) (taken : Nat),
-    s.matchesTerms → xs.sum ≤ s.raised → taken ≤ s.liquidity →
-    let excess := s.raised - s.accepted
-    let offer := s.accepted * s.poolBps / 10_000
-    let fee := s.accepted / 20
-    let x := paid s.raised s.claims xs
-    let refunded := paid s.raised excess xs
-    let vault := (s.liquidity - taken) + (s.claims - x)
-    0 < s.claims ∧ s.claims < start ∧ 0 < s.liquidity ∧ s.liquidity < start ∧
-    s.claims + s.liquidity = start ∧ s.claims + s.liquidity ≤ max64 ∧
-    s.claims + s.liquidity + s.team + s.protocol = start ∧
-    x ≤ s.claims ∧ taken + x + vault = start ∧ refunded ≤ excess ∧
-    20 * offer ≤ 19 * s.accepted ∧ 19 * s.accepted < 20 * (offer + 1) ∧
-    offer + fee + (if s.accepted % 20 = 0 then 0 else 1) +
-      refunded + (excess - refunded) = s.raised ∧
-    (xs.sum = s.raised → s.claims - x < xs.length ∧ excess - refunded < xs.length))
+def Binding : Prop :=
+  (∀ v r c f k, bindPosition v r c f = some k ↔
+    f = true ∧ r.executable = false ∧ r.len = 744 ∧ r.launchTag = true ∧
+    r.status = 2 ∧ r.creatorFor = v.creator ∧ r.token = v.token ∧
+    r.pair = v.pair ∧ c.pair = r.pair ∧ k = r.nft ∧ c.positionMint = k ∧
+    c.tokenMint = c.positionMint ∧ c.owner = v.issuer ∧ c.amount = 1 ∧
+    c.delegated = false ∧ c.closeAuthority = false ∧ c.state = 1) ∧
+  (∀ v r c f terms, bindPosition v {r with terms := terms} c f = bindPosition v r c f) ∧
+  (∀ v r c, bindPosition v r c false = none) ∧
+  (∀ v r t c f k j, bindPosition v r c f = some k →
+    bindPosition v t c f = some j → r.nft = t.nft ∧ k = j)
 
 -- Native DAMM order. The two legs can stand for either X or wSOL.
 def low : Nat := 4_295_048_016
@@ -296,6 +294,6 @@ def History : Prop :=
   (∀ s ps t, Reach s ps t → Accounted s ps t)
 
 def Target : Prop :=
-  Allocation ∧ Handover ∧ Accrual ∧ ProRata ∧ Deposit ∧ Reconciliation ∧ History ∧ Withdrawal
+  Binding ∧ Handover ∧ Accrual ∧ ProRata ∧ Deposit ∧ Reconciliation ∧ History ∧ Withdrawal
 
 end Bounty

@@ -1,12 +1,10 @@
 # reBase observer price publication, all-time highs and 15% confirmation
 
-> **Superseded release.** This receipt belongs to the [previous program pair](../../config/superseded/dbff8e7/README.md#historical-lean-model-proofs). It does not cover the [replacement build](../../config/build.json).
-
-[Accepted Lean model proof](https://leanclient.app/proofs/6dda65e7af11f17ecc4a7d5c77422d16bad445d09c58ff5ab015e2c56c1f4635) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/observer)
+Lean 4.36 model for frozen mainnet program `9r6KKsvm1iubwQgDKstKQqyZJxXr7KYA9MvAPBvAb1R`. [Rust release](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f/programs). The attached 94,608-byte executable has SHA-256 `2acfcf8035ee2ba94db171f149a125d365e8810d7c229ca270ae13d6cd4c1ae6`. The executable identifies the deployment. The proof covers the mathematical properties below under the stated assumptions. Equivalence to the executable remains unproved.
 
 This Lean 4.36.0 statement models the reBase mainnet observer
-`3afQXVZFfYapdw8wvbC8ueHZJFJZnJEf9md6jFhmM8cs` at public source revision
-`c02745ef64a1030e026459c6c11d026976f3283a`. The source paths below are
+`9r6KKsvm1iubwQgDKstKQqyZJxXr7KYA9MvAPBvAb1R` at public source revision
+`323b66a877754f4ef07bc56340f92bf0aa044d6f`. The source paths below are
 relative to `programs/observation/src/`. The mainnet feature selects
 `damm-v2` and `live-rate`.
 
@@ -82,13 +80,3 @@ integer operations within the stated bounds.
 This is a functional proof of the model. It does not establish Rust or SBF
 correspondence, account or byte layout validation, behavior on rejected
 instructions, market accuracy, downstream minting or economic outcomes.
-
-## Local check
-
-Run in this directory with Lean 4.36.0. The object file is a local build
-product.
-
-```sh
-lean -DwarningAsError=true -o Bounty.olean Bounty.lean
-LEAN_PATH=. lean -DwarningAsError=true Solution.lean
-```

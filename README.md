@@ -13,9 +13,10 @@
   <a href="config/README.md">Mainnet addresses</a> &nbsp;·&nbsp;
   <a href="keeper/README.md">Keeper guide</a> &nbsp;·&nbsp;
   <a href="docs/testing.md">Build and test</a>
+  &nbsp;·&nbsp; <a href="proofs/README.md">Lean proofs</a>
 </p>
 
-## Replacement mainnet release
+## Mainnet release
 
 **Both reBase programs are immutable.** The [finalization transaction](https://explorer.solana.com/tx/2cfM5RSsDra2FDm3voGEGjZ7nJuEcnyk579G4RwWGRTgHN5GBM5XC3JQPC3FZzCQgCtsKHZYe7MdhLSXYVdGXa8m) removed both upgrade authorities at slot 484,348,360. The [deployment record](config/deployment.json) confirms unchanged payloads and null authorities at slot 484,348,367. Both hashes match the [reproducible build](docs/testing.md#expected-build-outputs).
 
@@ -71,7 +72,9 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1`. The [bui
 
 The [offline builder](docs/testing.md#reproduce-the-mainnet-binaries) pins the compiler and builds both programs twice. The [mainnet build inputs](config/mainnet.json) identify the router, observer, mint and deposit fee recipient. The [derived accounts](config/accounts.json) include the pool, vaults, farm, treasury and price feed. These addresses identify build targets. They do not establish that an account exists or is ready to receive funds.
 
-The [superseded release](config/superseded/dbff8e7/README.md) preserves the earlier addresses, deployment, finalization and four accepted Lean model receipts. None of those receipts apply to the replacement binaries. See [proof scope](docs/testing.md#lean-model-proofs).
+Lean Client accepted four model proofs for this release. They cover [farming and LP handover](https://leanclient.app/proofs/1d3e84be0220594d68e8a37bfb3564180778c5630cfee70fd01674a0656a602e), [rebase rates](https://leanclient.app/proofs/ccc278afee6c72d3f6fb096f6bb44b2d9c7aa0687f2be88c31ef006dfee72fbc), [settlement and treasury accounting](https://leanclient.app/proofs/0da549c5998b4f60a2710e98ccf038516f66afd1630be5c13daead12b9d5c02c) and the [price observer](https://leanclient.app/proofs/968ab79a38f1217d6c73d3e61c068c6f60471e876ce39afbe596e2b3e644ed14). Each attached executable matched mainnet. The proofs establish specific properties of the mathematical models. Equivalence to the compiled code remains unproved. [Check the signed receipts and replay the proofs](proofs/README.md).
+
+The [superseded release](config/superseded/dbff8e7/README.md) preserves earlier program addresses and receipts.
 
 Review the [keeper manifest](keeper/README.md#release-contract) and verify each executable and its upgrade authority independently before using a deployment.
 

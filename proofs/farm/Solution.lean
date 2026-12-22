@@ -3,86 +3,39 @@ import Bounty
 namespace Solution
 open Bounty
 
-theorem shareFloor (raised budget amount : Nat) (h : 0 < raised) :
-    share raised budget amount * raised ≤ amount * budget ∧
-    amount * budget < (share raised budget amount + 1) * raised :=
-  ⟨Nat.div_mul_le_self _ _, (Nat.div_lt_iff_lt_mul h).mp (Nat.lt_succ_self _)⟩
-
-theorem receiptSum (raised budget : Nat) (xs : List Nat) (h : 0 < raised) :
-    paid raised budget xs * raised ≤ xs.sum * budget ∧
-    (xs ≠ [] → xs.sum * budget < (paid raised budget xs + xs.length) * raised) := by
-  induction xs with
-  | nil => simp [paid]
-  | cons x xs ih =>
-    have head := shareFloor raised budget x h
-    have tail : xs.sum * budget ≤ (paid raised budget xs + xs.length) * raised := by
-      by_cases empty : xs = []
-      · simp [empty]
-      · exact Nat.le_of_lt (ih.2 empty)
-    have eq : paid raised budget (x :: xs) = share raised budget x + paid raised budget xs :=
-      by simp [paid]
-    rw [eq, List.sum_cons, List.length_cons, Nat.add_mul, Nat.add_mul]
-    refine ⟨Nat.add_le_add head.1 ih.1, fun _ => ?_⟩
-    rw [show share raised budget x + paid raised budget xs + (xs.length + 1) =
-      share raised budget x + 1 + (paid raised budget xs + xs.length) by omega, Nat.add_mul]
-    exact Nat.add_lt_add_of_lt_of_le head.2 tail
-
-theorem budgetBound {raised : Nat} (budget : Nat) (xs : List Nat)
-    (h : 0 < raised) (covered : xs.sum ≤ raised) :
-    paid raised budget xs ≤ budget ∧
-    (xs.sum = raised → budget - paid raised budget xs < xs.length) := by
-  have batch := receiptSum raised budget xs h
-  have le : paid raised budget xs ≤ budget := by
-    apply Nat.le_of_mul_le_mul_right _ h
-    rw [Nat.mul_comm budget]
-    exact Nat.le_trans batch.1 (Nat.mul_le_mul_right _ covered)
-  refine ⟨le, fun all => ?_⟩
-  have nonempty : xs ≠ [] := by
-    intro empty
-    simp [empty] at all
-    omega
-  have lt := batch.2 nonempty
-  rw [all, Nat.mul_comm raised] at lt
-  have := Nat.lt_of_mul_lt_mul_right lt
-  omega
-
-theorem validRows (buyers lp : Nat) :
-    validAllocations buyers lp ↔ 0 < buyers ∧ 0 < lp ∧ buyers + lp = start := by
-  unfold validAllocations checkedAdd64
-  split
-  · simp only [Option.some.injEq]
-  · have width : start ≤ max64 := by decide
-    constructor
-    · rintro ⟨_, _, impossible⟩
-      contradiction
-    · rintro ⟨_, _, total⟩
-      omega
-
-theorem allocation : Allocation := by
-  refine ⟨validRows, ?_, shareFloor, ?_⟩
-  · intro s
-    unfold Sale.matchesTerms
-    rw [validRows, show start = 100_000_000_000 by decide]
-    constructor
-    · rintro ⟨⟨buyers, lp, total⟩, terms⟩
-      exact ⟨buyers, by omega, by omega, terms⟩
-    · rintro ⟨buyers, upper, complement, terms⟩
-      exact ⟨⟨buyers, by omega, by omega⟩, terms⟩
-  intro s xs taken sale receipts venue
-  obtain ⟨rows, team, protocol, bp, pos, accepted, _⟩ := sale
-  obtain ⟨claims, pool, total⟩ := (validRows _ _).mp rows
-  have h : 0 < s.raised := by omega
-  have x := budgetBound s.claims xs h receipts
-  have y := budgetBound (s.raised - s.accepted) xs h receipts
-  have quote : s.accepted * s.poolBps / 10_000 + s.accepted / 20 +
-      (if s.accepted % 20 = 0 then 0 else 1) = s.accepted := by
-    rw [bp]
-    split <;> omega
-  dsimp only
-  rw [quote, bp]
-  have width : start ≤ max64 := by decide
-  exact ⟨claims, by omega, pool, by omega, total, by omega, by omega,
-    x.1, by omega, y.1, by omega, by omega, by omega, fun eq => ⟨x.2 eq, y.2 eq⟩⟩
+theorem binding : Binding := by
+  have law : ∀ v r c f k, bindPosition v r c f = some k ↔
+    f = true ∧ r.executable = false ∧ r.len = 744 ∧ r.launchTag = true ∧
+    r.status = 2 ∧ r.creatorFor = v.creator ∧ r.token = v.token ∧
+    r.pair = v.pair ∧ c.pair = r.pair ∧ k = r.nft ∧ c.positionMint = k ∧
+    c.tokenMint = c.positionMint ∧ c.owner = v.issuer ∧ c.amount = 1 ∧
+    c.delegated = false ∧ c.closeAuthority = false ∧ c.state = 1 := by
+    intro v r c f k
+    by_cases hr : r.executable = false ∧ r.len = 744 ∧ r.creatorFor = v.creator ∧
+        r.launchTag = true ∧ r.status = 2 ∧ r.token = v.token ∧ r.pair = v.pair
+    ·   simp only [bindPosition, selectNft, ite_eq_left hr]
+        obtain ⟨he, hl, hcr, ht, hs, hx, hp⟩ := hr
+        simp only [he, hl, hcr, ht, hs, hx, hp, true_and]
+        split
+        · next hc =>
+            obtain ⟨hf, hpair, hn, hm, ho, ha, hd, hi, hcl⟩ := hc
+            simp [hf, hpair, hn, hm, ho, ha, hd, hi, hcl, eq_comm]
+        · next hc =>
+            refine ⟨(fun h => nomatch h), ?_⟩
+            rintro ⟨hf, hpair, hk, hn, hm, ho, ha, hd, hcl, hi⟩
+            exact (hc ⟨hf, hpair, hn.trans hk, hm.trans (hn.trans hk), ho, ha, hd, hi, hcl⟩).elim
+    ·   simp only [bindPosition, selectNft, ite_eq_right hr]
+        refine ⟨(fun h => nomatch h), ?_⟩
+        rintro ⟨_, he, hl, ht, hs, hcr, hx, hp, _⟩
+        exact (hr ⟨he, hl, hcr, ht, hs, hx, hp⟩).elim
+  refine ⟨law, fun _ _ _ _ _ => rfl, ?_, ?_⟩
+  · intro v r c
+    unfold bindPosition
+    cases selectNft v r <;> simp
+  · intro v r t c f k j h g
+    obtain ⟨_, _, _, _, _, _, _, _, _, hk, hn, _⟩ := (law v r c f k).mp h
+    obtain ⟨_, _, _, _, _, _, _, _, _, hj, hm, _⟩ := (law v t c f j).mp g
+    exact ⟨hk.symm.trans ((hn.symm.trans hm).trans hj), hn.symm.trans hm⟩
 
 theorem debitBound (a : Leg) (n b : Nat) (hd : 0 < a.den) :
     a.debit n ≤ b ↔ n * a.num ≤ b * a.den := by
@@ -576,6 +529,6 @@ theorem withdrawal : Withdrawal := by
     exact Nat.sub_le _ _
 
 theorem target : Bounty.Target := by
-  exact ⟨allocation, handover, accrual, proRata, depositLaw, reconciliation, allHistories, withdrawal⟩
+  exact ⟨binding, handover, accrual, proRata, depositLaw, reconciliation, allHistories, withdrawal⟩
 
 end Solution

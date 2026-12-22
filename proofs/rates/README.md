@@ -1,8 +1,6 @@
 # reBase router rates and elapsed exposure
 
-> **Superseded release.** This receipt belongs to the [previous program pair](../../config/superseded/dbff8e7/README.md#historical-lean-model-proofs). It does not cover the [replacement build](../../config/build.json).
-
-[Accepted Lean model proof](https://leanclient.app/proofs/2bfc90ee016438762383f08e9cd5c801d2c556d609e6d6f4df07596574f4997f) · [Source revision](https://github.com/rebasedag/rebase-protocol/tree/c02745ef64a1030e026459c6c11d026976f3283a/proofs/rates)
+Lean 4.36 model for frozen mainnet program `3KJ6NJxvb9oWT5xQ4XnNhnYfXVZ6QiMqztf1KV3nxfZN`. [Rust release](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f/programs). The attached 231,864-byte executable has SHA-256 `b1f1d4a73818cefc3f3e37883ce57bebaf3a663b507b8603230fb86083da5a48`. The executable identifies the deployment. The proof covers the mathematical properties below under the stated assumptions. Equivalence to the executable remains unproved.
 
 `Solution.target` proves `Bounty.Target` with Lean 4.36.0 and Std. The result concerns the gross amount requested by the rate calculation, before the treasury split and any execution checks.
 
@@ -23,7 +21,7 @@ For filtered price P, running all-time high H and confirmed mint reference R, th
 
 ## Rust mapping
 
-Public source revision `c02745ef64a1030e026459c6c11d026976f3283a`, `programs/treasury/src/live.rs`, DAMM v2 path.
+Public source revision `323b66a877754f4ef07bc56340f92bf0aa044d6f`, `programs/treasury/src/live.rs`, DAMM v2 path.
 
 | Lean | Rust in `RateState::integrate` |
 | --- | --- |
@@ -37,7 +35,3 @@ Public source revision `c02745ef64a1030e026459c6c11d026976f3283a`, `programs/tre
 Inputs are natural numbers in common price units, whole seconds and token base units. The segment theorem assumes positive H and R. The run theorem holds for arbitrary segment lists. The tick theorem assumes u64-bounded supply and prices, positive H and R, and timestamps in newest-first order no later than the clock. It allows shorter histories, with zero coverage for an empty list. Timestamp subtraction saturates at zero.
 
 Applying the model assumes decoded and accepted observations, a reconciled supply and a tick admitted by the router. Feed validation, reference publication, the 120-second eligibility check, final u64 conversion, treasury accounting, execution guards and balance changes are outside the claim. The proof establishes the arithmetic model only. It does not verify Rust compilation or deployed bytecode.
-
-## Release scope
-
-The deployment includes flexible launch allocations. The settlement and rate rules described above remain unchanged from the cited revision. The allocation check is covered by a separate farm and handover model.

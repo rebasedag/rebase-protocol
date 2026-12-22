@@ -35,12 +35,12 @@ The [router](https://explorer.solana.com/tx/5sUbYUx3BUqeJFa3oqiXwzHhFXfjDnfDd7B2
 
 | Lean Client receipt | Statements, solutions and assumptions |
 | --- | --- |
-| [Observer](https://leanclient.app/proofs/6dda65e7af11f17ecc4a7d5c77422d16bad445d09c58ff5ab015e2c56c1f4635) | [Price conversion, time-weighted median and ATH confirmation](../../../proofs/observer/README.md) |
-| [Rates](https://leanclient.app/proofs/2bfc90ee016438762383f08e9cd5c801d2c556d609e6d6f4df07596574f4997f) | [Expansion, contraction, elapsed time and rounding](../../../proofs/rates/README.md) |
-| [Settlement and treasury](https://leanclient.app/proofs/bf153d2d63757a933aaa00c32fe82acfce4193d06bfe41bb75c6d1288e50bdca) | [Price checks, skipped settlements, inventory, sales and buybacks](../../../proofs/router/README.md) |
-| [Farm and handover](https://leanclient.app/proofs/54213d851d0f1af9c178c24c033fb54014feb36127a1b575e6920dc7ccc357fb) | [Flexible allocations, original LP handover, accrual and withdrawals](../../../proofs/farm/README.md) |
+| [Observer](https://leanclient.app/proofs/6dda65e7af11f17ecc4a7d5c77422d16bad445d09c58ff5ab015e2c56c1f4635) | [Price conversion, time-weighted median and ATH confirmation](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f/proofs/observer) |
+| [Rates](https://leanclient.app/proofs/2bfc90ee016438762383f08e9cd5c801d2c556d609e6d6f4df07596574f4997f) | [Expansion, contraction, elapsed time and rounding](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f/proofs/rates) |
+| [Settlement and treasury](https://leanclient.app/proofs/bf153d2d63757a933aaa00c32fe82acfce4193d06bfe41bb75c6d1288e50bdca) | [Price checks, skipped settlements, inventory, sales and buybacks](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f/proofs/router) |
+| [Farm and handover](https://leanclient.app/proofs/54213d851d0f1af9c178c24c033fb54014feb36127a1b575e6920dc7ccc357fb) | [Flexible allocations, original LP handover, accrual and withdrawals](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f/proofs/farm) |
 
-Recheck using Lean 4.36.0 with the standard library from the repository root.
+For a historical replay, run this command at [revision 323b66a](https://github.com/rebasedag/rebase-protocol/tree/323b66a877754f4ef07bc56340f92bf0aa044d6f) using Lean 4.36.0. The current branch contains the replacement models.
 
 ```sh
 python3 -B proofs/replay.py "$(lean --print-prefix)/bin/lean" observer rates router farm
