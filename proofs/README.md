@@ -1,5 +1,13 @@
 # Mainnet model proofs
 
+## LP farming
+
+[Lean Client receipt](https://leanclient.app/proofs/e07335841e5d0b16b43883b7f13b8b82b7d9998d4e252bd2b3b8b19802d28d13) | [Statement and proof](../programs/community-lp/proofs/directory) | [Local replay](../programs/community-lp/SPEC.md#reproduce-locally)
+
+The LP model covers fees accrued before a position changes size, withdrawal authorization and the 300-second claim interval. It assumes Solana signer checks and the specified DAMM fee index behavior. Five runtime calls are outside the model. The receipt pins the submitted build. It does not establish equivalence between the model and every execution of that build.
+
+## Router and price observer
+
 Lean Client accepted four model proofs for the frozen [router and farm](https://leanclient.app/p/3KJ6NJxvb9oWT5xQ4XnNhnYfXVZ6QiMqztf1KV3nxfZN/mainnet-beta) and [price observer](https://leanclient.app/p/9r6KKsvm1iubwQgDKstKQqyZJxXr7KYA9MvAPBvAb1R/mainnet-beta). Each preflight matched the attached program bytes to the [mainnet release](../config/deployment.json).
 
 | Lean Client receipt | Scope and assumptions | Local evidence |
