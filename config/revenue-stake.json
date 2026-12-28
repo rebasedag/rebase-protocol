@@ -1,0 +1,29 @@
+{
+  "network": "mainnet-beta",
+  "genesisHash": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "program": "124S3Ya1vhymNkh7xbqxcp8cFrxC9PzpNppx9usdDLT7",
+  "programData": "Dj7qEjhugU5MEs3du3DzSQJ2B8PUv2eZrXw7UxZDHZjf",
+  "upgradeAuthority": null,
+  "mint": "5tConchMtiR35zP76Vbz1uv8xoG5APhwchX36Cj8base",
+  "pool": "BnbdL2LYy8gBbjidQ8V39pvQcC1SECyxt4vZ9Pfne9kg",
+  "tokenVault": "BEss6D2A9Bh6dUGERnDjc7uURo4VB6GdWbf8jrUkUaVx",
+  "imageBytes": 86080,
+  "sha256": "49a783999ae6156564b807f8753ed5a19fe5b91870bb1407de1e5c95bf4d9b2f",
+  "deployment": {
+    "slot": 487136553,
+    "signature": "3q2JpeFREwnGvkjeh5GGThqXSnh7hqTrkvGGvGou63h3AkY2XsGD8qzDh4VMuQjVHDkzo43UD8UgPh19TwWuJwkm"
+  },
+  "initialization": {
+    "slot": 487136669,
+    "signature": "4dwLgQr9c2myNYgWh3TwDEVcPyRweZ6JfQt8zyzy64QLFctBL8rkxiu32UQsdUUF2qHA2RiTnfkzt9gXETqZV1jf"
+  },
+  "finalization": {
+    "slot": 487138391,
+    "signature": "4jRtmMrwVv9psL5uLU7wN9mNARa1bpMDiesga2mMig1ywXsPgpQT4Y2bHWjQXuyosidES6Hv7ZX8kQHLoYh2MGzM"
+  },
+  "verification": {
+    "toolchain": "Lean 4.36.0",
+    "scope": "Local accounting model",
+    "modelSha256": "de6776a8fe3279a2c73c551bb06bdaa7f35523e48695916e01813db1e289a315"
+  }
+}

@@ -18,6 +18,8 @@
 
 ## Mainnet release
 
+[Stake reBase to earn SOL](programs/revenue-stake/README.md). A separate [immutable program](config/revenue-stake.json) streams funded SOL over 24 active hours in proportion to stake. Each position keeps earned credit on exit. See the [Lean model](programs/revenue-stake/proofs/Revenue.lean) and [finalization transaction](https://explorer.solana.com/tx/4jRtmMrwVv9psL5uLU7wN9mNARa1bpMDiesga2mMig1ywXsPgpQT4Y2bHWjQXuyosidES6Hv7ZX8kQHLoYh2MGzM).
+
 The separate [LP farming program](programs/community-lp/SPEC.md) manages individual reBase / wSOL positions in a [2% Meteora pool](https://explorer.solana.com/address/3Pu6Nb3ZxKgngsVP5kuTbpjy48WuBQAKwBgdMVdAG6uG). Providers can withdraw independently of the five-minute fee claim interval. The [finalization transaction](https://explorer.solana.com/tx/4HwyohSc7uwQWwgYAo7nxoDxAYvnTBbrEX2ZB9NrPkK8HmrQGEYNUYPUzxtPNj76RJQi3u2z6qWuSTonVvLWEutm) removed its upgrade authority at slot 486,970,033. The [release record](config/community-lp.json) matches the build hash in the [Lean model proof](https://leanclient.app/proofs/e07335841e5d0b16b43883b7f13b8b82b7d9998d4e252bd2b3b8b19802d28d13).
 
 **The original router and price observer are immutable.** The [finalization transaction](https://explorer.solana.com/tx/2cfM5RSsDra2FDm3voGEGjZ7nJuEcnyk579G4RwWGRTgHN5GBM5XC3JQPC3FZzCQgCtsKHZYe7MdhLSXYVdGXa8m) removed both upgrade authorities at slot 484,348,360. The [deployment record](config/deployment.json) confirms unchanged payloads and null authorities at slot 484,348,367. Both hashes match the [reproducible build](docs/testing.md#expected-build-outputs).

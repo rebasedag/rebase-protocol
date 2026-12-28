@@ -1,5 +1,11 @@
 # Mainnet model proofs
 
+## Stake reBase for SOL
+
+[Accounting model](../programs/revenue-stake/proofs/Revenue.lean) | [Assumptions and replay](../programs/revenue-stake/proofs/directory/README.md) | [Immutable deployment](../config/revenue-stake.json)
+
+Lean 4.36.0 checks conservation of funded SOL, checkpoint ordering, claims, exits and the two 24-hour reward windows. The model was checked locally. It assumes correct runtime signer and transfer behavior. The Rust and LiteSVM tests exercise the implementation separately.
+
 ## LP farming
 
 [Lean Client receipt](https://leanclient.app/proofs/e07335841e5d0b16b43883b7f13b8b82b7d9998d4e252bd2b3b8b19802d28d13) | [Statement and proof](../programs/community-lp/proofs/directory) | [Local replay](../programs/community-lp/SPEC.md#reproduce-locally)
