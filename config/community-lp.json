@@ -1,0 +1,12 @@
+{
+  "program": "H5vY6NAKZkAqwdyFPXZB5VGkYJEwHBw5DymQn6QYcnjQ",
+  "programdata": "Caoy7ratsm1ijDcjcRmu4QEMgj9MusNPjk16wK55msoN",
+  "sha256": "f26e1b6e8ed86a1fbea5abbedeef1350136d706fe5dc6ec19fc85f501e8851d6",
+  "signature": "4HwyohSc7uwQWwgYAo7nxoDxAYvnTBbrEX2ZB9NrPkK8HmrQGEYNUYPUzxtPNj76RJQi3u2z6qWuSTonVvLWEutm",
+  "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "feeLamports": 10400,
+  "deployedSlot": 486963688,
+  "finalizedSlot": 486970033,
+  "upgradeAuthority": null,
+  "proof": "e07335841e5d0b16b43883b7f13b8b82b7d9998d4e252bd2b3b8b19802d28d13"
+}

@@ -18,7 +18,7 @@ On addition or removal the owner's token deltas balance the pool vault deltas an
 
 ## Build and verification
 
-The [mainnet deployment](https://explorer.solana.com/tx/3cHU4kL3DrhwVRUuwRySK6LGywFN4rWQdymXTNQXZBRy215SgCNj8Bhdq5NyFW5nr6gZuhjSPm1z12XR1nLK6HWq) finalized at slot 486963688. The [first position](https://explorer.solana.com/tx/2159ZMunokSuYDXF4U7NsX3EaEYcXkcY7Uv3AZDcDgX65ydtuqoKqsG1wGtUzgFexNkYJzZEfcgbwnpKrcvsyTKK) opened at slot 486963776 with 1 SOL and 28.418371 reBase. Its owner can withdraw. The position is unlocked. The new program retained its upgrade authority at deployment. Web transactions stay disabled pending independent on-chain verification of immutability.
+The [mainnet deployment](https://explorer.solana.com/tx/3cHU4kL3DrhwVRUuwRySK6LGywFN4rWQdymXTNQXZBRy215SgCNj8Bhdq5NyFW5nr6gZuhjSPm1z12XR1nLK6HWq) finalized at slot 486963688. The [first position](https://explorer.solana.com/tx/2159ZMunokSuYDXF4U7NsX3EaEYcXkcY7Uv3AZDcDgX65ydtuqoKqsG1wGtUzgFexNkYJzZEfcgbwnpKrcvsyTKK) opened at slot 486963776 with 1 SOL and 28.418371 reBase. Its owner can withdraw. The position is unlocked. The [finalization transaction](https://explorer.solana.com/tx/4HwyohSc7uwQWwgYAo7nxoDxAYvnTBbrEX2ZB9NrPkK8HmrQGEYNUYPUzxtPNj76RJQi3u2z6qWuSTonVvLWEutm) permanently removed the LP program upgrade authority at slot 486,970,033. The executable hash stayed unchanged. Providers retain withdrawal rights.
 
 | Item | Value |
 |---|---|
@@ -30,7 +30,7 @@ The [mainnet deployment](https://explorer.solana.com/tx/3cHU4kL3DrhwVRUuwRySK6LG
 | DAMM executable SHA-256 | `d4fc8fcaab6d71d1515be7350324d5b767ccc3a68d16fd272809503b79e3c72f` |
 | Deployed wrapper SHA-256 | `f26e1b6e8ed86a1fbea5abbedeef1350136d706fe5dc6ec19fc85f501e8851d6` |
 
-Run `python -B programs/community-lp/mainnet.py` to verify the finalized wrapper, DAMM, configuration, venue and vaults. Add `--require-frozen` to require that the wrapper has no upgrade authority. Use `preflight.py` only before pool creation.
+Run `python -B programs/community-lp/mainnet.py --require-frozen` to verify the program bytes, absence of upgrade authority, DAMM, configuration, venue and vaults. Use `preflight.py` only before pool creation.
 
 The sBPF v3 deployment used 0.268750175 SOL of account rent and 0.0013984 SOL of transaction fees. A prior incompatible upload and buffer closure cost 0.0014734 SOL in fees. The buffer returned 0.288083275 SOL to its payer. Pool and position creation, the wSOL associated account and the seed transaction fee totaled 0.009930275 SOL beyond the seed. These figures describe this deployment only.
 
@@ -44,7 +44,7 @@ bash programs/community-lp/verify.sh
 
 No wallet connection, mainnet execution, network requests or signing outside the in-memory VM occur in the verification script.
 
-The final step rehearses a loader-v3 deployment in a clean local bank with throwaway signers, 800-byte writes and an exact-size program account. Reprice with `python -B tests/budget.py RATE BALANCE` from this directory. RATE is the current rent-exempt minimum for a zero-byte account divided by 128, and BALANCE is the payer's available lamports. The output separates the deploy debit, first-position setup, and provider wSOL account. Budget additionally for the pool initialization transaction fee and seed assets. The website's /lp route cannot prepare transactions until a matching immutable deployment is pinned and the pool exists. The initial deposit used the same instruction layout as the unsigned Python client.
+The final step rehearses a loader-v3 deployment in a clean local bank with throwaway signers, 800-byte writes and an exact-size program account. Reprice with `python -B tests/budget.py RATE BALANCE` from this directory. RATE is the current rent-exempt minimum for a zero-byte account divided by 128, and BALANCE is the payer's available lamports. The output separates the deploy debit, first-position setup, and provider wSOL account. Budget additionally for the pool initialization transaction fee and seed assets. The [LP page](https://rebase.ag/lp) verifies the immutable deployment before preparing transactions. The initial deposit used the same instruction layout as the unsigned Python client.
 
 The script checks format, Clippy, arithmetic tests and a locked SBF build. It checks every theorem with warnings as errors, checks axiom dependencies, executes signed transactions in LiteSVM and runs Lean on the resulting account transitions. Generated artifacts are `.local/community_lp.so` and `.local/CommunityReplay.lean`. The generated `.local/community-lp-snapshot.json` also lets the web tests check the two simulated provider balances and fee previews against DAMM account bytes. The trace and snapshot contain public test wallet identities and observed amounts only. The test suite also checks rejects for each substituted account and compares pre/post account contents on failures, excluding transaction fees.
 
@@ -73,4 +73,4 @@ The deposit quote rounds token requirements up. Withdrawal rounds down. Use boun
 
 [Community.lean](proofs/Community.lean) verifies arithmetic, cumulative fee conservation across successive operations, timing and authorization rules of the model. The replay compares observed state transitions and payouts against the model for the exercised transactions. It assumes authentic accounts, the runtime's signer checks and the specified venue behavior. The conservation theorem assumes the venue updates its fee index according to the model and its total active liquidity covers the tracked positions.
 
-The program has no privileged withdrawal, pause, recovery or fee-setting instruction. Deployment under an upgradeable loader would still give its upgrade authority control over future code. Verify the final on-chain bytes and remove that authority before representing the wrapper as immutable. The external DAMM program has its own upgrade authority. A change to its behavior, layout or availability can affect deposits, withdrawals and claims. Rehearse again if its binary changes. No change is made to the original rebase working position or its safeguards.
+The program has no privileged withdrawal, pause, recovery or fee-setting instruction. The external DAMM program has its own upgrade authority. A change to its behavior, layout or availability can affect deposits, withdrawals and claims. Rehearse again if its binary changes. No change is made to the original rebase working position or its safeguards.
